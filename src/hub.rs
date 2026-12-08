@@ -111,10 +111,10 @@
 //! `docs/buses/usb.md` notes leaves no excuse for working from anything else.
 //! No emulator source was consulted (`ROADMAP.md` §1).
 
+use ::core::fmt;
 use alloc::string::{String, ToString};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-use core::fmt;
 
 use crate::bus::usb::{
     Completion, ConfigurationDescriptor, Descriptors, DeviceAddress, DeviceDescriptor, Direction,
@@ -445,10 +445,10 @@ impl HubFunction {
         out.push(CONTROLLER_CURRENT);
         // `DeviceRemovable`: bit 0 is reserved and bit n is port n. All zero —
         // every port of this hub is a socket, not a soldered-down device.
-        out.extend(core::iter::repeat_n(0u8, bytes));
+        out.extend(::core::iter::repeat_n(0u8, bytes));
         // `PortPwrCtrlMask`: all ones, which §11.23.2.1 requires for
         // compatibility with USB 1.0 hub software.
-        out.extend(core::iter::repeat_n(0xffu8, bytes));
+        out.extend(::core::iter::repeat_n(0xffu8, bytes));
         out
     }
 
@@ -803,7 +803,7 @@ impl HubDevice {
         // 1. Deferred resets, outside every lock.
         let pending = {
             let mut state = self.function.state.lock();
-            core::mem::take(&mut state.pending_reset)
+            ::core::mem::take(&mut state.pending_reset)
         };
         for index in 0..ports {
             if pending & (1u32 << index) != 0 {
@@ -973,7 +973,7 @@ impl UsbHub {
     ///
     /// # Errors
     ///
-    /// [`crate::Error::Property`] for an unknown or missing property,
+    /// [`crate::core::Error::Property`] for an unknown or missing property,
     /// [`Error::Config`] for a bad `speed`, a `downstream` equal to `bus`, or a
     /// downstream bus another object already sized too small — and whatever
     /// [`UsbBus::attach`] refuses.
@@ -1141,7 +1141,7 @@ impl UsbHub {
         /// vtable pointer too and is meaningless for a trait object built
         /// twice from the same type.
         fn same(a: &Arc<dyn UsbDevice>, b: &Arc<dyn UsbDevice>) -> bool {
-            core::ptr::addr_eq(Arc::as_ptr(a), Arc::as_ptr(b))
+            ::core::ptr::addr_eq(Arc::as_ptr(a), Arc::as_ptr(b))
         }
 
         let me = Arc::clone(&self.device) as Arc<dyn UsbDevice>;

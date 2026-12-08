@@ -113,7 +113,7 @@ use alloc::boxed::Box;
 use alloc::string::{String, ToString};
 use alloc::sync::{Arc, Weak};
 
-use core::fmt;
+use ::core::fmt;
 
 use crate::bus::usb::{
     Completion, DeviceAddress, HCD_RANK, MAX_PORTS, SetupPacket, Speed, Status, UsbBus, buses,

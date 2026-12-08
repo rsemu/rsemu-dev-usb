@@ -30,7 +30,7 @@ pub static USB_MINI: CatalogEntry = CatalogEntry {
     summary: "a minimal board with an EHCI and a USB mass storage device: a RISC-V hart, RAM, \
               a PLIC",
     media: &["firmware", "usb0"],
-    source: include_str!("../../../machines/usb-mini.machine"),
+    source: include_str!("../machines/usb-mini.machine"),
 };
 
 /// The same board with an **xHCI** on it, when this build has one.
@@ -51,7 +51,7 @@ pub static XHCI_MINI: CatalogEntry = CatalogEntry {
     summary: "a minimal board with an xHCI and a USB mass storage device: a RISC-V hart, RAM, \
               a PLIC",
     media: &["firmware", "usb0"],
-    source: include_str!("../../../machines/xhci-mini.machine"),
+    source: include_str!("../machines/xhci-mini.machine"),
 };
 
 /// The same board again with a **hub** between the controller and the disk,
@@ -72,7 +72,7 @@ pub static HUB_MINI: CatalogEntry = CatalogEntry {
     summary: "a minimal board with an EHCI, a USB hub and a mass storage device behind it: a \
               RISC-V hart, RAM, a PLIC",
     media: &["firmware", "usb0"],
-    source: include_str!("../../../machines/hub-mini.machine"),
+    source: include_str!("../machines/hub-mini.machine"),
 };
 
 /// Add this family's boards, chip templates and built-in images to `c`, and

@@ -52,11 +52,11 @@
 //! **HID Usage Tables** for the usage pages. All three are free downloads from
 //! usb.org.
 
+use ::core::fmt;
 use alloc::boxed::Box;
 use alloc::string::ToString;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-use core::fmt;
 
 use crate::bus::usb::{
     Completion, ConfigurationDescriptor, Descriptors, DeviceDescriptor, Direction,
@@ -421,7 +421,7 @@ impl HidMouse {
     ///
     /// # Errors
     ///
-    /// [`Error::Property`](crate::Error::Property) for an unknown or missing property, and whatever
+    /// [`Error::Property`](crate::core::Error::Property) for an unknown or missing property, and whatever
     /// [`UsbBus::attach`](crate::bus::usb::UsbBus::attach) refuses — a port that does not exist, or one that
     /// already has something in it.
     pub fn new(props: &Props) -> Result<HidMouse> {
@@ -431,7 +431,7 @@ impl HidMouse {
         let vendor = r.or_range("vendor", 0u64, 0..=u64::from(u16::MAX))?;
         let product = r.or_range("product", 0u64, 0..=u64::from(u16::MAX))?;
         let spelling = r.or_str("speed", Speed::High.name())?;
-        let speed = Speed::from_name(spelling).ok_or_else(|| crate::Error::Config {
+        let speed = Speed::from_name(spelling).ok_or_else(|| crate::core::Error::Config {
             at: alloc::string::String::from(CLASS_NAME),
             message: alloc::format!("`speed` is one of {:?}, not `{spelling}`", Speed::NAMES),
         })?;
@@ -611,7 +611,7 @@ pub static MOUSE_CLASS: DeviceClass = DeviceClass {
 ///
 /// # Errors
 ///
-/// [`Error::Config`](crate::Error::Config) if something already claimed the name.
+/// [`Error::Config`](crate::core::Error::Config) if something already claimed the name.
 pub fn register(registry: &mut crate::core::Registry) -> Result<()> {
     registry.add(&MOUSE_CLASS)
 }
@@ -620,7 +620,7 @@ pub fn register(registry: &mut crate::core::Registry) -> Result<()> {
 ///
 /// # Errors
 ///
-/// [`Error::Config`](crate::Error::Config) if the class is already bound.
+/// [`Error::Config`](crate::core::Error::Config) if the class is already bound.
 pub fn bind(bindings: &mut crate::machine::Bindings) -> Result<()> {
     bindings.bind(CLASS_NAME, |props| Ok(Arc::new(HidMouse::new(props)?)))
 }

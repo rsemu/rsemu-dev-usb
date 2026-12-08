@@ -168,7 +168,7 @@ use alloc::boxed::Box;
 use alloc::string::{String, ToString};
 use alloc::sync::{Arc, Weak};
 
-use core::fmt;
+use ::core::fmt;
 
 use crate::bus::usb::{
     Completion, DeviceAddress, HCD_RANK, MAX_PORTS, SetupPacket, Speed, Status, UsbBus, buses, host,
@@ -1973,7 +1973,7 @@ impl Xhci {
             regs.imodc = regs.imodc.saturating_sub(IMOD_TICKS_PER_MICROFRAME);
             // An endpoint that answered `NAK` gets another go.
             for slot in 1..=MAX_SLOTS {
-                let retry = core::mem::take(&mut regs.ep_retry[slot]);
+                let retry = ::core::mem::take(&mut regs.ep_retry[slot]);
                 regs.ep_pending[slot] |= retry;
             }
             regs.arm_interrupt();
@@ -3231,7 +3231,7 @@ fn speed_id(speed: Option<Speed>) -> u32 {
 ///
 /// Streams are not modelled, so a non-zero `MaxPStreams` is a *Parameter Error*
 /// rather than a field quietly ignored (§6.2.3, Table 6-8).
-fn check_endpoint(ep: &[u32; CONTEXT_DWORDS], want_type: u32) -> core::result::Result<(), u32> {
+fn check_endpoint(ep: &[u32; CONTEXT_DWORDS], want_type: u32) -> ::core::result::Result<(), u32> {
     if (ep[0] >> EP_MAXPSTREAMS_SHIFT) & 0x1f != 0 {
         return Err(code::PARAMETER_ERROR);
     }

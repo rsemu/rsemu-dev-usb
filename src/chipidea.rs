@@ -157,10 +157,10 @@
 //! wired to a real image, and it is not something to pre-emptively paper over
 //! by defaulting `CONFIGFLAG` to one.
 
+use ::core::fmt;
 use alloc::boxed::Box;
 use alloc::string::{String, ToString};
 use alloc::sync::Arc;
-use core::fmt;
 
 use super::ehci::{Extra, Hcd, PORT_RESET, Params, narrow_read, word_write};
 use crate::bus::usb::{MAX_PORTS, UsbBus, buses};

@@ -318,8 +318,8 @@ pub struct CdcHost {
     next: AtomicU64,
 }
 
-impl core::fmt::Debug for CdcHost {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+impl ::core::fmt::Debug for CdcHost {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
         let mut s = f.debug_struct("CdcHost");
         s.field("port", &self.port).field("enabled", &self.enabled);
         match self.state.try_lock() {
@@ -392,7 +392,7 @@ impl CdcHost {
     /// Nothing else touches the state in between — a frame is run by the
     /// scheduler alone.
     fn frame(&self, now: u64) -> u64 {
-        let mut st = core::mem::replace(&mut *self.state.lock(), State::new());
+        let mut st = ::core::mem::replace(&mut *self.state.lock(), State::new());
         let next = self.run(&mut st, now);
         *self.state.lock() = st;
         next

@@ -103,10 +103,10 @@
 #[cfg(test)]
 mod tests;
 
+use ::core::fmt;
 use alloc::boxed::Box;
 use alloc::string::{String, ToString};
 use alloc::sync::{Arc, Weak};
-use core::fmt;
 
 use super::{MAX_SLOTS, Params, REGISTER_BYTES, STATE_VERSION, Xhci, register_region};
 

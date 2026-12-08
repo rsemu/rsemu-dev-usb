@@ -50,6 +50,54 @@
 //!
 //! Everything here is `no_std + alloc` and names no host facility.
 
+#![cfg(any(
+    feature = "dev-usb-ehci",
+    feature = "dev-usb-chipidea",
+    feature = "dev-usb-dwc2",
+    feature = "dev-usb-hid",
+    feature = "dev-usb-cdc-host",
+    feature = "dev-usb-msd",
+    feature = "dev-usb-hub",
+    feature = "dev-usb-xhci"
+))]
+#![cfg_attr(not(feature = "std"), no_std)]
+#![cfg_attr(docsrs, feature(doc_cfg))]
+
+extern crate alloc;
+
+// Path-preserving imports (rsemu docs/split/design.md §1.1). The code here
+// moved out of the rsemu monolith and still names `crate::core::…`,
+// `crate::dev::…` and so on; these resolve those paths to the crates that
+// hold them now. Transitional: the paths can be rewritten to the direct form
+// at leisure.
+#[allow(unused_imports)]
+use rsemu_bus as bus;
+#[allow(unused_imports)]
+use rsemu_core as core;
+#[allow(unused_imports)]
+use rsemu_core::host;
+#[allow(unused_imports)]
+use rsemu_core::machine;
+#[allow(unused_imports)]
+pub(crate) mod cpu {
+    #[cfg(feature = "rsemu-cpu-riscv")]
+    pub(crate) use rsemu_cpu_riscv as riscv;
+}
+#[allow(unused_imports)]
+pub(crate) mod dev {
+    pub(crate) use crate as usb;
+    pub(crate) use rsemu_core::dev::*;
+    pub(crate) use rsemu_core::dt::fdt;
+    #[cfg(feature = "rsemu-dev-platform")]
+    pub(crate) use rsemu_dev_platform as platform;
+    #[cfg(feature = "rsemu-dev-platform")]
+    pub(crate) use rsemu_dev_platform::*;
+    #[cfg(feature = "rsemu-dev-storage")]
+    pub(crate) use rsemu_dev_storage as storage;
+    #[cfg(feature = "rsemu-dev-storage")]
+    pub(crate) use rsemu_dev_storage::*;
+}
+
 #[cfg(feature = "dev-usb-cdc-host")]
 #[cfg_attr(docsrs, doc(cfg(feature = "dev-usb-cdc-host")))]
 pub mod cdc_host;
@@ -108,8 +156,8 @@ pub fn register(c: &mut crate::machine::Catalog) -> crate::core::Result<()> {
 ///
 /// # Errors
 ///
-/// [`crate::Error::Config`] if something already claimed one of the names.
-pub fn register_classes(registry: &mut crate::core::Registry) -> crate::Result<()> {
+/// [`crate::core::Error::Config`] if something already claimed one of the names.
+pub fn register_classes(registry: &mut crate::core::Registry) -> crate::core::Result<()> {
     #[cfg(feature = "dev-usb-ehci")]
     ehci::register(registry)?;
     #[cfg(feature = "dev-usb-chipidea")]
@@ -137,7 +185,7 @@ pub fn register_classes(registry: &mut crate::core::Registry) -> crate::Result<(
 /// # Errors
 ///
 /// As [`register`].
-pub fn bind(bindings: &mut crate::machine::Bindings) -> crate::Result<()> {
+pub fn bind(bindings: &mut crate::machine::Bindings) -> crate::core::Result<()> {
     #[cfg(feature = "dev-usb-ehci")]
     ehci::bind(bindings)?;
     #[cfg(feature = "dev-usb-chipidea")]

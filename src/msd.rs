@@ -100,11 +100,11 @@
 //! No emulator source and no operating system's mass-storage or SCSI driver was
 //! opened (`ROADMAP.md` §1).
 
+use ::core::fmt;
 use alloc::boxed::Box;
 use alloc::string::{String, ToString};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-use core::fmt;
 
 use crate::bus::usb::{
     Completion, ConfigurationDescriptor, Descriptors, DeviceDescriptor, Direction,

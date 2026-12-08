@@ -14,8 +14,8 @@
 
 use super::*;
 
+use ::core::cell::Cell;
 use alloc::vec;
-use core::cell::Cell;
 
 use crate::bus::usb::{
     ConfigurationDescriptor, Descriptors, DeviceDescriptor, Direction, EndpointDescriptor,

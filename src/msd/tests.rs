@@ -68,7 +68,7 @@ fn try_run(
     bus: &UsbBus,
     address: DeviceAddress,
     mut xfer: ControlTransfer,
-) -> core::result::Result<Vec<u8>, Status> {
+) -> ::core::result::Result<Vec<u8>, Status> {
     for _ in 0..256 {
         match xfer.step(bus, address, 64) {
             Progress::Moved | Progress::Nak => {}

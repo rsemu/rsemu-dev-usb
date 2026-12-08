@@ -244,7 +244,7 @@ use alloc::string::{String, ToString};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use core::fmt;
+use ::core::fmt;
 
 use crate::bus::usb::{
     Completion, DeviceAddress, HCD_RANK, SetupPacket, Speed, Status, TransferType, UsbBus,
@@ -1408,7 +1408,7 @@ impl State {
             pcgcctl: 0,
             glpmcfg: 0,
             gdfifocfg: 0,
-            channels: core::array::from_fn(|_| Channel::default()),
+            channels: ::core::array::from_fn(|_| Channel::default()),
             rx: RxFifo::default(),
             dev: device::DeviceState::reset(),
             ram: alloc::vec![0; params.fifo_words as usize],
@@ -2954,7 +2954,7 @@ impl Dwc2 {
             let ticks = state.ticks;
             let mut fresh = State {
                 ticks,
-                ram: core::mem::take(&mut state.ram),
+                ram: ::core::mem::take(&mut state.ram),
                 ..State::reset_for(self.params, self.variant)
             };
             if self.variant.senses_sessions() {
@@ -2990,7 +2990,7 @@ impl Dwc2 {
         {
             let mut state = self.state.lock();
             let ticks = state.ticks;
-            let ram = core::mem::take(&mut state.ram);
+            let ram = ::core::mem::take(&mut state.ram);
             *state = State {
                 ticks,
                 ram,
@@ -3135,7 +3135,7 @@ impl Dwc2 {
             pcgcctl: r.read_u32()?,
             glpmcfg: 0,
             gdfifocfg: 0,
-            channels: core::array::from_fn(|_| Channel::default()),
+            channels: ::core::array::from_fn(|_| Channel::default()),
             rx: RxFifo::default(),
             dev: device::DeviceState::reset(),
             ram: Vec::new(),

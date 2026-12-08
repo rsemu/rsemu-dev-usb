@@ -223,9 +223,9 @@
 #[cfg(test)]
 mod tests;
 
+use ::core::fmt;
 use alloc::collections::VecDeque;
 use alloc::vec::Vec;
-use core::fmt;
 
 use crate::bus::usb::{Completion, DeviceAddress, SetupPacket, Speed, Status, UsbDevice};
 use crate::core::error::{Error, Result};
@@ -593,8 +593,8 @@ impl DeviceState {
             fnsof: 0,
             address: 0,
             status_due: false,
-            din: core::array::from_fn(|_| InEndpoint::default()),
-            dout: core::array::from_fn(|_| OutEndpoint::default()),
+            din: ::core::array::from_fn(|_| InEndpoint::default()),
+            dout: ::core::array::from_fn(|_| OutEndpoint::default()),
             ginak_at: None,
             gonak_at: None,
         }
@@ -1323,8 +1323,8 @@ pub(super) fn load<'a, S: Source<'a> + ?Sized>(r: &mut S, variant: Variant) -> R
         address: 0,
         status_due: false,
         dieptxf: [0; MAX_ENDPOINTS],
-        din: core::array::from_fn(|_| InEndpoint::default()),
-        dout: core::array::from_fn(|_| OutEndpoint::default()),
+        din: ::core::array::from_fn(|_| InEndpoint::default()),
+        dout: ::core::array::from_fn(|_| OutEndpoint::default()),
         ginak_at: None,
         gonak_at: None,
     };
@@ -1618,7 +1618,11 @@ struct InReady {
 
 /// Whether endpoint `endpoint` will send a packet for an `IN` token, and how
 /// long; `Err` is the handshake it answers with instead. Changes nothing.
-fn check_in(core: &Dwc2, state: &State, endpoint: u8) -> core::result::Result<InReady, Completion> {
+fn check_in(
+    core: &Dwc2,
+    state: &State,
+    endpoint: u8,
+) -> ::core::result::Result<InReady, Completion> {
     if !soft_connected(core, state) {
         return Err(Completion::absent());
     }

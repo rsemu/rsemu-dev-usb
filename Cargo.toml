@@ -1,0 +1,313 @@
+[package]
+name          = "rsemu-dev-usb"
+version       = "0.1.0"
+edition       = "2024"
+# The floor rsemu holds to (its Cargo.toml says why); CI builds on it.
+rust-version  = "1.91"
+authors       = ["Karpeles Lab Inc."]
+license       = "MIT"
+description   = "USB host and device controllers and USB devices for the rsemu emulator"
+repository    = "https://github.com/rsemu/rsemu-dev-usb"
+homepage      = "https://github.com/rsemu/rsemu"
+readme        = "README.md"
+keywords      = ["emulator", "emulation", "no_std"]
+categories    = ["emulators", "no-std"]
+# What ships is what a dependent compiles: `src/` and the files it
+# `include_str!`s. Tests, docs, scripts and CI stay in the repository, and so
+# do the in-tree unit-test files, which only `cfg(test)` declares.
+exclude = [
+    "/.github",
+    "/docs",
+    "/scripts",
+    "/tests",
+    "/fuzz",
+    "/benches",
+    "/CLAUDE.md",
+    "/release-plz.toml",
+    "/CHANGELOG.md",
+    "/src/**/tests.rs",
+    "/src/**/tests/",
+    "/src/**/tests_*.rs",
+    "/src/**/*tests.rs",
+    "/src/**/conformance.rs",
+    "/machines/tests",
+]
+
+[dependencies]
+rsemu-core = { version = "0.1", default-features = false }
+rsemu-bus = { version = "0.1", default-features = false }
+rsemu-cpu-riscv = { version = "0.1", default-features = false, optional = true }
+rsemu-dev-platform = { version = "0.1", default-features = false, optional = true }
+rsemu-dev-storage = { version = "0.1", default-features = false, optional = true }
+
+[features]
+# `std` is a default feature, as in rsemu: `--no-default-features` is the
+# `no_std` build. A dependent names exactly the components it wants; every
+# component feature has the same name as in rsemu, and a name that belongs to
+# another rsemu crate is forwarded to it (docs/split/design.md §3).
+default = ["std"]
+
+# A USB host for one port that wants the device's serial port
+# (src/dev/usb/cdc_host.rs): `usb.cdc-host` waits for something to be plugged
+# in, resets and enumerates it, finds a CDC-ACM data interface in the
+# configuration descriptor it is handed, sets the line coding, raises DTR, and
+# from then on carries the bulk endpoints to and from a named **character
+# port** — the seam a UART model writes to, which `--console` reads. It is what
+# gives firmware that prints over USB (pico-sdk's `stdio_usb`, TinyUSB's CDC
+# class) a console. Not a host controller: it has no registers and no guest
+# drives it; it is the far end of the cable of a board whose own controller is
+# a device. An empty socket costs ten events a second, an attached device one
+# frame a millisecond. Written from USB 2.0 chapters 8 and 9 and the CDC 1.2
+# and PSTN 1.2 class documents. Needs `bus-usb`.
+dev-usb-cdc-host = ["rsemu-bus/bus-usb"]
+
+# The ChipIdea/ARC dual-role USB controller (src/dev/usb/chipidea.rs): a **thin
+# wrapper** over `dev-usb-ehci`, and thin is the claim being made — it contains
+# no schedule walker, no qTD decoding and no DMA, only a register map. What
+# distinguishes the block is an ID register whose format makes the CX92755's
+# 0xFA05 fall out of ID=5, the capability registers at +0x100 with CAPLENGTH
+# 0x40 so the operational ones sit at **+0x140**, the device-controller
+# capability registers, and a USBMODE role select. Host mode is complete;
+# device mode is modelled far enough to satisfy firmware that selects it (the
+# host schedule stops) and no further. The addresses are machine-file
+# properties, never constants: this is one SoC's placement of a reusable core.
+# Needs `dev-usb-ehci`.
+dev-usb-chipidea = ["dev-usb-ehci", "rsemu-bus/bus-usb"]
+
+# A Synopsys DesignWare USB 2.0 OTG host controller (src/dev/usb/dwc2.rs) — the
+# `dwc2` core, which is what STM32's OTG_FS block is. **Nothing like an EHCI**,
+# and that is the point of having it: instead of DMA-walking queue heads the
+# driver built in guest RAM, it has **host channels** the driver programs
+# directly (address, endpoint, direction, packet size, byte count, then arm) and
+# **a shared FIFO** it pushes and pops through 4 KiB windows, with received
+# packets announced one at a time by GRXSTSP. In the full-speed configuration it
+# does no DMA at all, so it is the one controller here that needs no `space =`.
+# Covers the global, host and channel register files, the receive FIFO and the
+# per-channel transmit staging, data toggles, short packets, STALL and
+# transaction errors halting a channel, the root port with its reset and its
+# write-1-to-clear traps, and the GINTSTS/HAINT/HCINTn interrupt tree. Full
+# **and low** speed, which an EHCI cannot drive at all; a device faster than the
+# transceiver leaves the port disabled rather than pretending. `variant =
+# "bcm2835"` is the Raspberry Pi's high-speed core with its internal buffer DMA:
+# GSNPSID/GHWCFG as the part reports them, and host channels that move their
+# data through HCDMAn and a `space =` instead of the FIFO windows.
+#
+# **Both roles.** GUSBCFG.FDMOD selects the device side, where the *guest* is the
+# peripheral and somebody else enumerates it — the DCFG/DCTL/DSTS register file,
+# DIEPCTLn/DOEPCTLn endpoints over the same shared FIFO, setup packets arriving
+# through GRXSTSP, DAINT feeding GINTSTS.IEPINT/OEPINT, and DCTL.SDIS as the
+# pull-up on D+ that decides whether the device is on the bus at all. That is
+# what an STM32 board presenting as CDC-ACM or mass storage actually uses, and
+# the guest's firmware owns the descriptors and the standard requests — the
+# emulator answers none of them. Written from ST's RM0090 §34 and USB 2.0; no
+# driver and no emulator was opened (ROADMAP.md §1) — in particular not the
+# Linux dwc2 gadget driver, which is GPLv2. Needs `bus-usb`.
+dev-usb-dwc2 = ["rsemu-bus/bus-usb"]
+
+# A generic EHCI host controller (src/dev/usb/ehci.rs): the EHCI 1.0 capability
+# and operational register file, and — the part that matters — the **schedule
+# walker**. A driver builds queue heads and queue element transfer descriptors
+# in guest RAM, hands over ASYNCLISTADDR and PERIODICLISTBASE, and the
+# controller DMA-walks them as a bus master with its own `MemAttrs::requester`,
+# moving bytes between guest memory and USB devices and raising a level
+# interrupt when a descriptor with IOC retires. Control and bulk on the
+# asynchronous list, interrupt on the periodic one with its microframe S-mask;
+# short packets, the alternate-next pointer, data toggles, STALL-to-halt, the
+# async-advance doorbell, and the port-owner handover that is how a high-speed-
+# only controller honestly refuses a full-speed device. **Every loop over a
+# guest-built list is bounded**, and `fuzz/fuzz_targets/usb_ehci.rs` is why.
+# Isochronous nodes are followed and not executed, and the module says so.
+# Written from the freely available EHCI 1.0 specification; the Linux USB stack
+# is GPLv2 and was not opened (ROADMAP.md §1). Needs `bus-usb`.
+dev-usb-ehci = ["rsemu-bus/bus-usb"]
+
+# A USB HID boot-protocol mouse (src/dev/usb/hid.rs): the smallest honest device
+# that proves the whole stack — it enumerates, it answers the eleven standard
+# requests through the shared control pipe, it returns a HID report descriptor,
+# and it delivers three-byte reports on an interrupt IN endpoint that a host
+# controller polls once a millisecond. **High speed**, deliberately: EHCI cannot
+# drive a full- or low-speed device without a transaction translator, and this
+# tree's hub does not have one either, so a device that claimed to be low speed
+# behind either would be a device that never enumerated. Written from USB 2.0 §9,
+# HID 1.11 and the HID Usage Tables. Needs `bus-usb`.
+dev-usb-hid = ["rsemu-bus/bus-usb"]
+
+# A USB 2.0 hub (src/dev/usb/hub.rs): **the device that makes the bus a tree**.
+# Downstream ports with the state machine of USB 2.0 §11.5, the nine class
+# requests of §11.24.2, the hub descriptor of §11.23.2.1 and the status change
+# endpoint of §11.12.4. Its ports form a **second named bus**, so a device behind
+# the hub is an ordinary object in a machine file whose `bus` is the hub's
+# `downstream` name — and the routing that reaches it is the fabric's, which now
+# walks tiers instead of a flat port list.
+#
+# **No transaction translator.** Its requests are answered, because a high-speed
+# hub is required to have one; the split-transaction *data path* is not built, so
+# a full- or low-speed device behind a high-speed hub does not enable and says
+# so at the port. A `speed = "full"` hub needs no translator and carries full-
+# and low-speed devices completely. Needs `bus-usb`.
+dev-usb-hub = ["rsemu-bus/bus-usb"]
+
+# A USB mass storage device (src/dev/usb/msd.rs): **Bulk-Only Transport and a
+# SCSI command set over two bulk endpoints, with a real medium behind it**. This
+# is the feature that makes USB reach the storage stack — the disk is a
+# `dev::medium::Medium`, the same seam an ATA drive, an AHCI port and an NVMe
+# namespace read and write, so `rsemu run … --drive usb0=disk.qcow2` puts a
+# sparse qcow2 behind a USB stick for the same reason and through the same media
+# slot it puts one behind SATA.
+#
+# It needs **no new host controller**: Bulk-Only is two bulk endpoints and the
+# default pipe, and `dev-usb-ehci` already walks bulk queue heads, keeps data
+# toggles, honours short packets and turns a STALL into a halted qTD. A guest
+# driver therefore reaches this device through a controller finished before it
+# existed, which is the test of whether `bus-usb`'s transaction seam was the
+# right shape.
+#
+# Covers the CBW and CSW wire formats, the three phases, `Get Max LUN` and the
+# Bulk-Only Mass Storage Reset, **all thirteen** of the host/device data-transfer
+# cases including the six phase-error ones, and the two endpoint stalls that
+# survive a class reset and are cleared only by CLEAR_FEATURE — the reason
+# `bus-usb`'s `Function` grew a `halt_cleared` hook. The command set is
+# TEST UNIT READY, REQUEST SENSE with fixed-format sense data, INQUIRY with vital
+# product data pages 00h and 80h, MODE SENSE (6) and (10), READ CAPACITY (10)
+# and (16), REPORT LUNS, VERIFY (10), SYNCHRONIZE CACHE, and READ/WRITE in their
+# 6-, 10-, 12- and 16-byte forms.
+#
+# **Nothing is ever sized from a number the guest chose.** A CBW is one 31-byte
+# packet or it is not a CBW, a transfer length is a cursor into the medium rather
+# than a buffer, every allocation length is clamped, and every logical block
+# address is checked in u64 with `checked_add`; `fuzz/fuzz_targets/usb_msd.rs`
+# is why. Written from the freely available USB Mass Storage Class Bulk-Only
+# Transport 1.0 and Specification Overview 1.4, and from Seagate's published SCSI
+# Commands Reference Manual for the command formats; no emulator and no operating
+# system's usb-storage or SCSI driver was opened (ROADMAP.md §1). Needs `bus-usb`
+# for the fabric and `dev-ata-disk` for the `Medium` seam.
+dev-usb-msd = ["rsemu-bus/bus-usb", "rsemu-dev-storage", "rsemu-dev-storage/dev-ata-disk", "rsemu-core/dev-medium"]
+
+# An xHCI host controller (src/dev/usb/xhci.rs): **the modern USB controller,
+# and the one shaped like NVMe rather than like EHCI**. Where EHCI hands the
+# controller two linked lists, xHCI hands it *rings*: a command ring, one
+# transfer ring per endpoint, and an event ring the controller is the producer
+# of — plus a Device Context Base Address Array, device and endpoint contexts,
+# and a doorbell array. All of it lives in guest RAM and the controller
+# DMA-reads it.
+#
+# Covers the xHCI 1.2 capability, operational, runtime and doorbell register
+# files; one xHCI Supported Protocol extended capability declaring USB 2.0 root
+# ports; the Enable Slot, Disable Slot, Address Device, Configure Endpoint,
+# Evaluate Context, Reset/Stop Endpoint, Set TR Dequeue Pointer, Reset Device
+# and No Op commands; Setup/Data/Status Stage, Normal, Link, Event Data and
+# No-Op transfer TRBs with the Cycle bit, Chain, IOC, ISP and IDT flags; and an
+# event ring with a segment table, a Producer Cycle State, the ring-full rule
+# and one interrupter with IMOD moderation and the EHB handshake.
+#
+# **Every ring is a cycle by construction**, so every walk is bounded — link
+# hops, TRBs per Transfer Descriptor, work items per run, packets per TRB — and
+# a doorbell rung from inside the controller's own DMA is iterative rather than
+# recursive, the hazard `dev-nvme` names for a PRP entry aimed at a doorbell.
+# `fuzz/fuzz_targets/usb_xhci.rs` is why.
+#
+# Written from the eXtensible Host Controller Interface for Universal Serial Bus
+# Requirements Specification revision 1.2c (Intel, document 868295), read
+# directly; no emulator source and no operating system's xHCI driver was opened
+# (ROADMAP.md §1). Needs `bus-usb`.
+dev-usb-xhci = ["rsemu-bus/bus-usb"]
+
+# The xHCI controller above as a **PCI function** (src/dev/usb/xhci/pci.rs):
+# `usb.xhci-pci`, class code 0C0330h, its register block behind a 64-bit memory
+# base address register and its interrupt on `INTA#`. That is what a PC guest
+# enumerates -- every USB controller in this tree before it was MMIO-attached
+# only, which is right for the SoCs they were written for and means no `pc-at`,
+# `q35` or `q35-linux` could carry one, so no board had a display and a USB
+# port at once and a guest could not have a mouse.
+#
+# The engine is unchanged and unforked: this is a Type 00h configuration header,
+# a BAR and a pin. The two Command bits a transport owns reach it through
+# setters -- `COMMAND[2]` (Bus Master Enable: a function that may not master the
+# bus fetches nothing, not a TRB and not a context) and `COMMAND[10]` (Interrupt
+# Disable) -- and the same `Xhci` still answers `machines/xhci-mini.machine`
+# with neither.
+#
+# Written from the xHCI 1.2c specification §5.2 (its PCI configuration
+# registers), the PCI Local Bus Specification Rev 2.1 §6.1/§6.2 for the header
+# and §6.2.5.1 for the base address registers, Rev 3.0 §6.2.2/§6.2.3 for
+# Interrupt Disable and Interrupt Status, and the PCI Code and ID Assignment
+# Specification for the class code; no emulator source was opened
+# (ROADMAP.md §1). Needs `dev-usb-xhci` for the engine and `bus-pci` for the
+# fabric.
+dev-usb-xhci-pci = ["dev-usb-xhci", "rsemu-bus/bus-pci", "rsemu-bus/bus-usb"]
+
+# The `hub-mini` board (machines/hub-mini.machine plus the classes it names):
+# `usb-mini` with a **hub** inserted between the EHCI and the disk, and nothing
+# else changed. It exists so the claim a hub is worth making has somewhere to be
+# made: a guest enumerates the hub, powers a downstream port, resets it, and then
+# issues control transfers and Bulk-Only commands to a device that is on **no
+# root port at all** — which the fabric's old flat list of enabled ports could
+# not have routed. The disk sits where the hub's one-based port numbers and the
+# fabric's zero-based indices disagree, so a conversion bug fails the test rather
+# than cancelling out. `tests/usb_hub.rs` boots it.
+machine-hub-mini = ["rsemu-cpu-riscv", "rsemu-cpu-riscv/cpu-riscv", "rsemu-dev-platform", "rsemu-dev-platform/dev-riscv", "dev-usb-ehci", "dev-usb-hub", "dev-usb-msd", "rsemu-bus/bus-usb", "rsemu-dev-storage", "rsemu-dev-storage/dev-ata-disk", "rsemu-core/dev-fdt", "rsemu-core/dev-medium", "rsemu-dev-platform/dev-uart-ns16550"]
+
+# The `usb-mini` board (machines/usb-mini.machine plus the classes it names):
+# a RISC-V hart, RAM, a PLIC, an EHCI host controller and a `usb.storage` device
+# in its one root port, with the controller's interrupt on a real wire into the
+# PLIC. It models no product; it exists so `usb.storage` and the EHCI's bulk path
+# have somewhere a driver can reach them the way a driver does, and it is what
+# `tests/usb_msd.rs` boots.
+#
+# **It has a processor and `nvme-mini` does not**, and that is about the device
+# rather than about taste: an NVMe command completes inside the doorbell write
+# that submitted it, so a core there would prove nothing, while an EHCI's
+# schedule runs on its own clock a microframe at a time and the claim worth
+# making needs a program executing. The `firmware` slot takes that program and
+# the `usb0` slot takes the disk.
+machine-usb-mini = ["rsemu-cpu-riscv", "rsemu-cpu-riscv/cpu-riscv", "rsemu-dev-platform", "rsemu-dev-platform/dev-riscv", "dev-usb-ehci", "dev-usb-msd", "rsemu-bus/bus-usb", "rsemu-dev-storage", "rsemu-dev-storage/dev-ata-disk", "rsemu-core/dev-fdt", "rsemu-core/dev-medium", "rsemu-dev-platform/dev-uart-ns16550"]
+
+# The `xhci-mini` board (machines/xhci-mini.machine plus the classes it names):
+# the same shape as `usb-mini` — a RISC-V hart, RAM, a PLIC and a `usb.storage`
+# device — with an **xHCI** in place of the EHCI. It exists so that a guest can
+# do the thing only a modern controller makes it do: reset a root port, build a
+# Device Context Base Address Array, a command ring and an event ring with a
+# segment table, issue Enable Slot and Address Device, hand over endpoint
+# contexts and transfer rings, and then move a Bulk-Only CBW/data/CSW triple to
+# a disk — with the controller's completion events travelling a real interrupt
+# wire into a real interrupt controller and being acknowledged in the order the
+# specification fixes. `tests/usb_xhci.rs` boots it.
+#
+# The `firmware` media slot takes the program the hart runs, and the `usb0` slot
+# takes the disk.
+machine-xhci-mini = ["rsemu-cpu-riscv", "rsemu-cpu-riscv/cpu-riscv", "rsemu-dev-platform", "rsemu-dev-platform/dev-riscv", "dev-usb-xhci", "dev-usb-msd", "rsemu-bus/bus-usb", "rsemu-dev-storage", "rsemu-dev-storage/dev-ata-disk", "rsemu-core/dev-fdt", "rsemu-core/dev-medium", "rsemu-dev-platform/dev-uart-ns16550"]
+
+# Pulls in `std`. Without it the crate is `no_std + alloc`, which CI builds on
+# every commit — the emulation core must never depend on `std` (ROADMAP.md §0).
+std = ["rsemu-bus/std", "rsemu-core/std", "rsemu-cpu-riscv?/std", "rsemu-dev-platform?/std", "rsemu-dev-storage?/std"]
+
+# The optional dependency on `rsemu-cpu-riscv`, turned on by the features that need it.
+rsemu-cpu-riscv = ["dep:rsemu-cpu-riscv"]
+
+# The optional dependency on `rsemu-dev-platform`, turned on by the features that need it.
+rsemu-dev-platform = ["dep:rsemu-dev-platform"]
+
+# The optional dependency on `rsemu-dev-storage`, turned on by the features that need it.
+rsemu-dev-storage = ["dep:rsemu-dev-storage"]
+
+[lints.rust]
+# Scoped `#[allow(unsafe_code)]` only in the subsystems rsemu's CLAUDE.md lists.
+unsafe_code       = "deny"
+missing_docs      = "warn"
+unreachable_pub   = "warn"
+
+[lints.clippy]
+# Guest arithmetic wraps by definition, so the intent is spelled out at every
+# site rather than inherited from the build profile.
+arithmetic_side_effects = "allow"
+
+# See rsemu's Cargo.toml: full DWARF makes the test binaries enormous.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]

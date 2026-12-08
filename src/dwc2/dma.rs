@@ -65,7 +65,7 @@
 use alloc::sync::{Arc, Weak};
 use alloc::vec;
 
-use core::fmt;
+use ::core::fmt;
 
 use super::{
     DPID_DATA1, DPID_SETUP, Dwc2, HCINT_ACK, HCINT_BBERR, HCINT_NAK, HCINT_STALL, HCINT_TXERR,
