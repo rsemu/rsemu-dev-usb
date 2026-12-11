@@ -10,6 +10,21 @@ rsemu 0.0.29. For the history of this code before 0.1.0, see
 [rsemu's changelog](https://github.com/rsemu/rsemu/blob/master/CHANGELOG.md).
 
 ## [Unreleased]
+## [0.2.0](https://github.com/rsemu/rsemu-dev-usb/compare/v0.1.0...v0.2.0) - 2026-12-11
+
+### Fixed
+
+- *(dev-usb-dwc2)* record a clock-gate edge driven ahead of the block in a dispatched round
+- *(dev-usb-dwc2)* read DIEPTSIZ0.PKTCNT as two bits, keep DOEPTSIZ0's one
+- *(dev-usb-dwc2)* stop and restart the frames at the instruction that moves the clock gate
+
+### Other
+
+- start the 0.2 series with rsemu-core 0.2
+- ask for every rsemu crate at 0.2
+- unlink private items from public documentation again
+- *(dev-stm32)* let a round's close pass by the STM32 devices that are quiet between events
+- stop linking two private items from public documentation
 ## [0.1.0](https://github.com/rsemu/rsemu-dev-usb/releases/tag/v0.1.0) - 2026-12-09
 
 ### Added
