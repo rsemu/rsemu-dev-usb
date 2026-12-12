@@ -1,0 +1,131 @@
+# The fuzz harness is its own crate, deliberately detached from the parent.
+#
+# `[workspace]` below is not decoration: the parent `Cargo.toml` has no
+# `[workspace]` section, so without this line cargo would walk up, find
+# `rsemu-dev-usb`, and pull `libfuzzer-sys` into its dependency graph, which would
+# break the dependency-policy check for a package that is not even part of the
+# product. The parent's `exclude` keeps this directory out of the published
+# crate. This is the one place in the repository where an external dependency
+# is acceptable: nothing here ships.
+#
+# These targets came from rsemu's own `fuzz/` when the families split
+# (rsemu's docs/split/design.md §1.3, the `fuzz/` row).
+[workspace]
+
+[package]
+name        = "rsemu-dev-usb-fuzz"
+version     = "0.0.0"
+edition     = "2024"
+authors     = ["Karpeles Lab Inc."]
+license     = "MIT"
+description = "cargo-fuzz targets for rsemu-dev-usb."
+publish     = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+
+# Structured input is hand-decoded from the raw byte stream, so no `arbitrary`
+# derive dependency is needed, which also keeps the corpus stable across
+# `arbitrary` versions: a derive change silently reinterprets every seed.
+[dependencies.rsemu-dev-usb]
+path             = ".."
+default-features = false
+features         = ["std", "dev-usb-ehci", "dev-usb-xhci", "dev-usb-xhci-pci", "dev-usb-dwc2", "dev-usb-hid", "dev-usb-hub", "dev-usb-msd"]
+
+[dependencies.rsemu-core]
+version          = "0.2"
+default-features = false
+features         = ["std"]
+
+[dependencies.rsemu-bus]
+version          = "0.2"
+default-features = false
+features         = ["std"]
+
+# Each `[[bin]]` is a separate fuzz target. Per cargo-fuzz convention they live
+# under fuzz_targets/.
+
+# The other MMIO surface with an invariant a guest must not be able to break:
+# every walk over a linked list the *guest* built has to terminate (CLAUDE.md,
+# "Testing", and ROADMAP.md §12). An unbounded walk shows up here as a timeout.
+[[bin]]
+name  = "usb_ehci"
+path  = "fuzz_targets/usb_ehci.rs"
+test  = false
+doc   = false
+bench = false
+
+# The same bus behind a controller with the opposite hazard: a dwc2 reads no
+# guest memory at all, so what has to be bounded is not a walk but the FIFOs the
+# guest fills a word at a time, and the frame that drains them.
+[[bin]]
+name  = "usb_dwc2"
+path  = "fuzz_targets/usb_dwc2.rs"
+test  = false
+doc   = false
+bench = false
+
+# The same bus behind the controller with the *most* guest-built structure of
+# all: an xHCI walks a Device Context Base Address Array, a command ring,
+# thirty-one transfer rings per slot and an Event Ring Segment Table, and a ring
+# is a cycle by construction. The register block is mapped into the space the
+# controller masters, so a TRB's data buffer can be aimed at the doorbell array
+# and re-enter the engine from inside its own DMA.
+[[bin]]
+name  = "usb_xhci"
+path  = "fuzz_targets/usb_xhci.rs"
+test  = false
+doc   = false
+bench = false
+
+# The same controller behind a **PCI configuration header**, which is a second
+# untrusted surface with a nastier consequence than the register block: one
+# `outl` to 0xcfc moves a 16 KiB memory window in a live address space, from
+# inside the write that moved it. The fuzzer can aim that window at guest RAM,
+# at the top of the space where it does not fit, at itself, or move it back and
+# forth forever, and can do it with Bus Master Enable clear -- which must leave
+# the engine fetching nothing at all.
+[[bin]]
+name  = "xhci_pci"
+path  = "fuzz_targets/xhci_pci.rs"
+test  = false
+doc   = false
+bench = false
+
+# The same bus again, and the first device on it whose untrusted input is not a
+# structure in guest memory but a **byte stream on a bulk endpoint**. A USB mass
+# storage device masters nothing and walks nothing, so what has to be bounded is
+# what it is told: a `dCBWDataTransferLength` of 0xffffffff, a READ (10) for
+# every block a 16-bit field can name, and an allocation length of 65,535 all
+# have to cost one packet of memory and one packet of work. An unbounded
+# allocation shows up here as an out-of-memory abort. Three invariants ride
+# along: BOT 5.2's "the residue shall not exceed the transfer length", the
+# debug-peek rule (a monitor must not pop a status wrapper or advance a data
+# cursor), and the snapshot decoder on untrusted bytes.
+[[bin]]
+name  = "usb_msd"
+path  = "fuzz_targets/usb_msd.rs"
+test  = false
+doc   = false
+bench = false
+
+# The hub's surfaces are a control request and, unlike anything else here, a
+# **topology**. A machine description can plug two hubs into each other's
+# downstream bus and neither can detect it locally, so every routing decision
+# afterwards is a traversal of a graph with a loop in it. The fixture is built
+# with that cycle on purpose, and the properties are that `find` and
+# `start_of_frame` always terminate (USB 2.0 §4.1.1's seven tiers and 127
+# devices are the bounds), that a walk never answers with a device that has a
+# different address, that a debug peek neither samples the fabric nor finishes a
+# deferred port reset, and that the status change bitmap never exceeds one bit
+# per port plus one. An unbounded walk shows up here as a timeout, which is the
+# opposite failure from `usb_msd`'s and is why it is a separate target.
+[[bin]]
+name  = "usb_hub"
+path  = "fuzz_targets/usb_hub.rs"
+test  = false
+doc   = false
+bench = false
