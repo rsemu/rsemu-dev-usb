@@ -40,6 +40,14 @@ rsemu-cpu-riscv = { version = "0.2", default-features = false, optional = true }
 rsemu-dev-platform = { version = "0.2", default-features = false, optional = true }
 rsemu-dev-storage = { version = "0.2", default-features = false, optional = true }
 
+[dev-dependencies]
+# What the integration tests' boards place around a controller (see
+# tests/common/mod.rs): the RISC-V hart that drives it, the platform family's
+# PLIC and UART, and the ATA medium a `usb.storage` reads.
+rsemu-cpu-riscv = { version = "0.2", features = ["cpu-riscv"] }
+rsemu-dev-platform = { version = "0.2", features = ["dev-riscv"] }
+rsemu-dev-storage = { version = "0.2", features = ["dev-ata-disk"] }
+
 [features]
 # `std` is a default feature, as in rsemu: `--no-default-features` is the
 # `no_std` build. A dependent names exactly the components it wants; every
