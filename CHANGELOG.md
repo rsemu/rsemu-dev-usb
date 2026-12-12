@@ -10,6 +10,13 @@ rsemu 0.0.29. For the history of this code before 0.1.0, see
 [rsemu's changelog](https://github.com/rsemu/rsemu/blob/master/CHANGELOG.md).
 
 ## [Unreleased]
+## [0.2.1](https://github.com/rsemu/rsemu-dev-usb/compare/v0.2.0...v0.2.1) - 2026-12-12
+
+### Other
+
+- move the USB controller and board tests from rsemu
+- point the usage snippet at the 0.2 series
+- move the `usb_dwc2`, `usb_ehci`, `usb_hub`, `usb_msd`, `usb_xhci`, `xhci_pci` fuzz targets here from rsemu
 ## [0.2.0](https://github.com/rsemu/rsemu-dev-usb/compare/v0.1.0...v0.2.0) - 2026-12-11
 
 ### Fixed
