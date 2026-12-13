@@ -46,7 +46,12 @@ feature list. For a `no_std` build with `alloc`, set `default-features = false`
 on both dependencies and keep the component features you need.
 
 The rsemu dependencies declared by this crate are `rsemu-core`, `rsemu-bus`,
-`rsemu-cpu-riscv`, `rsemu-dev-platform`, `rsemu-dev-storage`.
+`rsemu-cpu-riscv` and `rsemu-dev-platform`.
+
+USB mass storage uses the `Medium` interface from `rsemu-core`. If your
+board also needs an ATA controller, enable `dev-ata-disk` on
+`rsemu-dev-storage` directly. The legacy `rsemu-dev-storage` feature in
+this crate is retained for compatibility and no longer selects ATA.
 
 ## Developing
 

@@ -34,19 +34,17 @@ exclude = [
 ]
 
 [dependencies]
-rsemu-core = { version = "0.2.3", default-features = false }
-rsemu-bus = { version = "0.2", default-features = false }
+rsemu-core = { version = "0.2.3", default-features = false, optional = true }
+rsemu-bus = { version = "0.2", default-features = false, optional = true }
 rsemu-cpu-riscv = { version = "0.2", default-features = false, optional = true }
 rsemu-dev-platform = { version = "0.2", default-features = false, optional = true }
-rsemu-dev-storage = { version = "0.2", default-features = false, optional = true }
 
 [dev-dependencies]
 # What the integration tests' boards place around a controller (see
-# tests/common/mod.rs): the RISC-V hart that drives it, the platform family's
-# PLIC and UART, and the ATA medium a `usb.storage` reads.
+# tests/common/mod.rs): the RISC-V hart that drives it and the platform family's
+# PLIC and UART.
 rsemu-cpu-riscv = { version = "0.2", features = ["cpu-riscv"] }
 rsemu-dev-platform = { version = "0.2", features = ["dev-riscv"] }
-rsemu-dev-storage = { version = "0.2", features = ["dev-ata-disk"] }
 
 [features]
 # `std` is a default feature, as in rsemu: `--no-default-features` is the
@@ -67,7 +65,7 @@ default = ["std"]
 # a device. An empty socket costs ten events a second, an attached device one
 # frame a millisecond. Written from USB 2.0 chapters 8 and 9 and the CDC 1.2
 # and PSTN 1.2 class documents. Needs `bus-usb`.
-dev-usb-cdc-host = ["rsemu-bus/bus-usb"]
+dev-usb-cdc-host = ["dep:rsemu-core", "dep:rsemu-bus", "rsemu-bus/bus-usb"]
 
 # The ChipIdea/ARC dual-role USB controller (src/dev/usb/chipidea.rs): a **thin
 # wrapper** over `dev-usb-ehci`, and thin is the claim being made — it contains
@@ -110,7 +108,7 @@ dev-usb-chipidea = ["dev-usb-ehci", "rsemu-bus/bus-usb"]
 # emulator answers none of them. Written from ST's RM0090 §34 and USB 2.0; no
 # driver and no emulator was opened (ROADMAP.md §1) — in particular not the
 # Linux dwc2 gadget driver, which is GPLv2. Needs `bus-usb`.
-dev-usb-dwc2 = ["rsemu-bus/bus-usb"]
+dev-usb-dwc2 = ["dep:rsemu-core", "dep:rsemu-bus", "rsemu-bus/bus-usb"]
 
 # A generic EHCI host controller (src/dev/usb/ehci.rs): the EHCI 1.0 capability
 # and operational register file, and — the part that matters — the **schedule
@@ -127,7 +125,7 @@ dev-usb-dwc2 = ["rsemu-bus/bus-usb"]
 # Isochronous nodes are followed and not executed, and the module says so.
 # Written from the freely available EHCI 1.0 specification; the Linux USB stack
 # is GPLv2 and was not opened (ROADMAP.md §1). Needs `bus-usb`.
-dev-usb-ehci = ["rsemu-bus/bus-usb"]
+dev-usb-ehci = ["dep:rsemu-core", "dep:rsemu-bus", "rsemu-bus/bus-usb"]
 
 # A USB HID boot-protocol mouse (src/dev/usb/hid.rs): the smallest honest device
 # that proves the whole stack — it enumerates, it answers the eleven standard
@@ -138,7 +136,7 @@ dev-usb-ehci = ["rsemu-bus/bus-usb"]
 # tree's hub does not have one either, so a device that claimed to be low speed
 # behind either would be a device that never enumerated. Written from USB 2.0 §9,
 # HID 1.11 and the HID Usage Tables. Needs `bus-usb`.
-dev-usb-hid = ["rsemu-bus/bus-usb"]
+dev-usb-hid = ["dep:rsemu-core", "dep:rsemu-bus", "rsemu-bus/bus-usb"]
 
 # A USB 2.0 hub (src/dev/usb/hub.rs): **the device that makes the bus a tree**.
 # Downstream ports with the state machine of USB 2.0 §11.5, the nine class
@@ -153,7 +151,7 @@ dev-usb-hid = ["rsemu-bus/bus-usb"]
 # a full- or low-speed device behind a high-speed hub does not enable and says
 # so at the port. A `speed = "full"` hub needs no translator and carries full-
 # and low-speed devices completely. Needs `bus-usb`.
-dev-usb-hub = ["rsemu-bus/bus-usb"]
+dev-usb-hub = ["dep:rsemu-core", "dep:rsemu-bus", "rsemu-bus/bus-usb"]
 
 # A USB mass storage device (src/dev/usb/msd.rs): **Bulk-Only Transport and a
 # SCSI command set over two bulk endpoints, with a real medium behind it**. This
@@ -188,8 +186,8 @@ dev-usb-hub = ["rsemu-bus/bus-usb"]
 # Transport 1.0 and Specification Overview 1.4, and from Seagate's published SCSI
 # Commands Reference Manual for the command formats; no emulator and no operating
 # system's usb-storage or SCSI driver was opened (ROADMAP.md §1). Needs `bus-usb`
-# for the fabric and `dev-ata-disk` for the `Medium` seam.
-dev-usb-msd = ["rsemu-bus/bus-usb", "rsemu-dev-storage", "rsemu-dev-storage/dev-ata-disk", "rsemu-core/dev-medium"]
+# for the fabric and `rsemu-core/dev-medium` for the `Medium` seam.
+dev-usb-msd = ["dep:rsemu-core", "dep:rsemu-bus", "rsemu-bus/bus-usb", "rsemu-dev-storage", "rsemu-core/dev-medium"]
 
 # An xHCI host controller (src/dev/usb/xhci.rs): **the modern USB controller,
 # and the one shaped like NVMe rather than like EHCI**. Where EHCI hands the
@@ -218,7 +216,7 @@ dev-usb-msd = ["rsemu-bus/bus-usb", "rsemu-dev-storage", "rsemu-dev-storage/dev-
 # Requirements Specification revision 1.2c (Intel, document 868295), read
 # directly; no emulator source and no operating system's xHCI driver was opened
 # (ROADMAP.md §1). Needs `bus-usb`.
-dev-usb-xhci = ["rsemu-bus/bus-usb"]
+dev-usb-xhci = ["dep:rsemu-core", "dep:rsemu-bus", "rsemu-bus/bus-usb"]
 
 # The xHCI controller above as a **PCI function** (src/dev/usb/xhci/pci.rs):
 # `usb.xhci-pci`, class code 0C0330h, its register block behind a 64-bit memory
@@ -253,7 +251,7 @@ dev-usb-xhci-pci = ["dev-usb-xhci", "rsemu-bus/bus-pci", "rsemu-bus/bus-usb"]
 # not have routed. The disk sits where the hub's one-based port numbers and the
 # fabric's zero-based indices disagree, so a conversion bug fails the test rather
 # than cancelling out. `tests/usb_hub.rs` boots it.
-machine-hub-mini = ["rsemu-cpu-riscv", "rsemu-cpu-riscv/cpu-riscv", "rsemu-dev-platform", "rsemu-dev-platform/dev-riscv", "dev-usb-ehci", "dev-usb-hub", "dev-usb-msd", "rsemu-bus/bus-usb", "rsemu-dev-storage", "rsemu-dev-storage/dev-ata-disk", "rsemu-core/dev-fdt", "rsemu-core/dev-medium", "rsemu-dev-platform/dev-uart-ns16550"]
+machine-hub-mini = ["rsemu-cpu-riscv", "rsemu-cpu-riscv/cpu-riscv", "rsemu-dev-platform", "rsemu-dev-platform/dev-riscv", "dev-usb-ehci", "dev-usb-hub", "dev-usb-msd", "rsemu-bus/bus-usb", "rsemu-core/dev-fdt", "rsemu-core/dev-medium", "rsemu-dev-platform/dev-uart-ns16550"]
 
 # The `usb-mini` board (machines/usb-mini.machine plus the classes it names):
 # a RISC-V hart, RAM, a PLIC, an EHCI host controller and a `usb.storage` device
@@ -268,7 +266,7 @@ machine-hub-mini = ["rsemu-cpu-riscv", "rsemu-cpu-riscv/cpu-riscv", "rsemu-dev-p
 # schedule runs on its own clock a microframe at a time and the claim worth
 # making needs a program executing. The `firmware` slot takes that program and
 # the `usb0` slot takes the disk.
-machine-usb-mini = ["rsemu-cpu-riscv", "rsemu-cpu-riscv/cpu-riscv", "rsemu-dev-platform", "rsemu-dev-platform/dev-riscv", "dev-usb-ehci", "dev-usb-msd", "rsemu-bus/bus-usb", "rsemu-dev-storage", "rsemu-dev-storage/dev-ata-disk", "rsemu-core/dev-fdt", "rsemu-core/dev-medium", "rsemu-dev-platform/dev-uart-ns16550"]
+machine-usb-mini = ["rsemu-cpu-riscv", "rsemu-cpu-riscv/cpu-riscv", "rsemu-dev-platform", "rsemu-dev-platform/dev-riscv", "dev-usb-ehci", "dev-usb-msd", "rsemu-bus/bus-usb", "rsemu-core/dev-fdt", "rsemu-core/dev-medium", "rsemu-dev-platform/dev-uart-ns16550"]
 
 # The `xhci-mini` board (machines/xhci-mini.machine plus the classes it names):
 # the same shape as `usb-mini` — a RISC-V hart, RAM, a PLIC and a `usb.storage`
@@ -283,11 +281,11 @@ machine-usb-mini = ["rsemu-cpu-riscv", "rsemu-cpu-riscv/cpu-riscv", "rsemu-dev-p
 #
 # The `firmware` media slot takes the program the hart runs, and the `usb0` slot
 # takes the disk.
-machine-xhci-mini = ["rsemu-cpu-riscv", "rsemu-cpu-riscv/cpu-riscv", "rsemu-dev-platform", "rsemu-dev-platform/dev-riscv", "dev-usb-xhci", "dev-usb-msd", "rsemu-bus/bus-usb", "rsemu-dev-storage", "rsemu-dev-storage/dev-ata-disk", "rsemu-core/dev-fdt", "rsemu-core/dev-medium", "rsemu-dev-platform/dev-uart-ns16550"]
+machine-xhci-mini = ["rsemu-cpu-riscv", "rsemu-cpu-riscv/cpu-riscv", "rsemu-dev-platform", "rsemu-dev-platform/dev-riscv", "dev-usb-xhci", "dev-usb-msd", "rsemu-bus/bus-usb", "rsemu-core/dev-fdt", "rsemu-core/dev-medium", "rsemu-dev-platform/dev-uart-ns16550"]
 
 # Pulls in `std`. Without it the crate is `no_std + alloc`, which CI builds on
 # every commit — the emulation core must never depend on `std` (ROADMAP.md §0).
-std = ["rsemu-bus/std", "rsemu-core/std", "rsemu-cpu-riscv?/std", "rsemu-dev-platform?/std", "rsemu-dev-storage?/std"]
+std = ["rsemu-bus?/std", "rsemu-core?/std", "rsemu-cpu-riscv?/std", "rsemu-dev-platform?/std"]
 
 # The optional dependency on `rsemu-cpu-riscv`, turned on by the features that need it.
 rsemu-cpu-riscv = ["dep:rsemu-cpu-riscv"]
@@ -295,8 +293,8 @@ rsemu-cpu-riscv = ["dep:rsemu-cpu-riscv"]
 # The optional dependency on `rsemu-dev-platform`, turned on by the features that need it.
 rsemu-dev-platform = ["dep:rsemu-dev-platform"]
 
-# The optional dependency on `rsemu-dev-storage`, turned on by the features that need it.
-rsemu-dev-storage = ["dep:rsemu-dev-storage"]
+# Kept for compatibility. USB disks use the Medium interface in rsemu-core.
+rsemu-dev-storage = []
 
 [lints.rust]
 # Scoped `#[allow(unsafe_code)]` only in the subsystems rsemu's CLAUDE.md lists.
