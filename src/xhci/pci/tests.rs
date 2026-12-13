@@ -16,12 +16,12 @@ use super::*;
 
 use alloc::vec::Vec;
 
-use crate::bus::pci::{INTX_LINES, IntxSink, swizzle};
-use crate::core::space::{RamStore, Region, RegionRef, RequesterId};
-use crate::core::state::{MachineShape, Migrations, StateReader, StateWriter};
-use crate::core::sync::LockRank;
-use crate::core::value::Width;
-use crate::dev::usb::xhci::offset;
+use crate::xhci::offset;
+use rsemu_bus::pci::{INTX_LINES, IntxSink, swizzle};
+use rsemu_core::space::{RamStore, Region, RegionRef, RequesterId};
+use rsemu_core::state::{MachineShape, Migrations, StateReader, StateWriter};
+use rsemu_core::sync::LockRank;
+use rsemu_core::value::Width;
 
 // ---------------------------------------------------------------------------
 // the map both sides agree on

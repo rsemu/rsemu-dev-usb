@@ -48,9 +48,9 @@
 use alloc::sync::{Arc, Weak};
 use alloc::vec::Vec;
 
-use crate::core::device::{ResetKind, SinkPin};
-use crate::core::sync::{AtomicBool, LockRank, Mutex, Ordering};
-use crate::core::wire::{FanIn, Level, Resolve, WireId, WireSink};
+use rsemu_core::device::{ResetKind, SinkPin};
+use rsemu_core::sync::{AtomicBool, LockRank, Mutex, Ordering};
+use rsemu_core::wire::{FanIn, Level, Resolve, WireId, WireSink};
 
 use super::Dwc2;
 

@@ -5,7 +5,7 @@
 
 // Every board is optional; a build with none still compiles this module.
 #[allow(unused_imports)]
-use crate::machine::{BuiltinImage, Catalog, CatalogEntry};
+use rsemu_core::machine::{BuiltinImage, Catalog, CatalogEntry};
 
 /// The smallest board a real USB storage driver can run on, when this build has
 /// an EHCI and a USB disk.
@@ -83,23 +83,23 @@ pub static HUB_MINI: CatalogEntry = CatalogEntry {
 /// If a board or template of the same name and different text is already in
 /// the catalog, or registering a family fails.
 #[allow(unused_variables)]
-pub(crate) fn register(c: &mut Catalog) -> crate::core::Result<()> {
+pub(crate) fn register(c: &mut Catalog) -> rsemu_core::Result<()> {
     #[cfg(feature = "machine-usb-mini")]
     {
-        crate::cpu::riscv::register(c)?;
-        crate::dev::platform::register(c)?;
+        rsemu_cpu_riscv::register(c)?;
+        rsemu_dev_platform::register(c)?;
         c.add_machine(&USB_MINI)?;
     }
     #[cfg(feature = "machine-xhci-mini")]
     {
-        crate::cpu::riscv::register(c)?;
-        crate::dev::platform::register(c)?;
+        rsemu_cpu_riscv::register(c)?;
+        rsemu_dev_platform::register(c)?;
         c.add_machine(&XHCI_MINI)?;
     }
     #[cfg(feature = "machine-hub-mini")]
     {
-        crate::cpu::riscv::register(c)?;
-        crate::dev::platform::register(c)?;
+        rsemu_cpu_riscv::register(c)?;
+        rsemu_dev_platform::register(c)?;
         c.add_machine(&HUB_MINI)?;
     }
     Ok(())

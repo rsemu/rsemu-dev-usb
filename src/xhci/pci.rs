@@ -13,14 +13,14 @@
 //! interrupt off whichever router input the swizzle landed the pin on. Nothing
 //! here could answer any of that, so no board in `machines/` had a display and
 //! a USB port at once — which is exactly what
-//! [`hid::pointer::capture`](crate::dev::usb::hid::pointer::capture) reports
+//! [`hid::pointer::capture`](crate::hid::pointer::capture) reports
 //! when it says a machine with a pointer does not exist yet.
 //!
 //! # The split, and what the transport actually contributes
 //!
 //! [`Xhci`] is the controller as the specification defines it and knows nothing
 //! about PCI; this file is the configuration face and knows nothing about
-//! rings. It is the same division [`crate::dev::nvme`] draws between `ctrl.rs`
+//! rings. It is the same division [`rsemu_dev_storage::nvme`](https://github.com/rsemu/rsemu-dev-storage/blob/master/src/nvme/mod.rs) draws between `ctrl.rs`
 //! and its function, and it is falsifiable the same way: there is no TRB, no
 //! context and no doorbell below, and `xhci.rs` names no configuration offset
 //! and no [`Bdf`].
@@ -49,7 +49,7 @@
 //! Through a [`Wire`], and that is not indirection for its own sake. [`Xhci`]
 //! drives one level-triggered output and has to keep working on a board with no
 //! PCI in it at all, so it cannot own an [`Intx`] the way
-//! [`crate::dev::ahci`]'s HBA does — `dev-usb-xhci` would then require
+//! [`rsemu_dev_storage::ahci`](https://github.com/rsemu/rsemu-dev-storage/blob/master/src/ahci/mod.rs)'s HBA does — `dev-usb-xhci` would then require
 //! `bus-pci`, and `xhci-mini` would link a whole fabric to wire one pin. A
 //! `Wire` is the generic mechanism the core already has for "this device's
 //! output is that device's input" (`CLAUDE.md`: generic first, specific
@@ -64,7 +64,7 @@
 //!
 //! The sink is held **weakly** by the wire, because the function holds the
 //! engine and the engine holds the wire: a strong edge would close a cycle
-//! nothing collects, which is the leak [`crate::bus::pci::ConfigPorts`] records
+//! nothing collects, which is the leak [`rsemu_bus::pci::ConfigPorts`] records
 //! having been found twice by LeakSanitizer.
 //!
 //! # Acknowledging an interrupt does not cost a fourth write
@@ -82,7 +82,7 @@
 //! A configuration **read** has no side effects: `STATUS[3]` is derived from
 //! the level the engine published into an atomic, so reading it acknowledges
 //! nothing. A configuration **write** is refused outright, for the reason
-//! [`crate::dev::nvme`]'s is — it would move the register block out from under
+//! [`rsemu_dev_storage::nvme`](https://github.com/rsemu/rsemu-dev-storage/blob/master/src/nvme/mod.rs)'s is — it would move the register block out from under
 //! a driver mid-transfer, or switch off the bus mastering a transfer in flight
 //! depends on. The register block behind the BAR keeps its own rules, which are
 //! `xhci.rs`'s.
@@ -110,20 +110,20 @@ use alloc::sync::{Arc, Weak};
 
 use super::{MAX_SLOTS, Params, REGISTER_BYTES, STATE_VERSION, Xhci, register_region};
 
-use crate::bus::pci::{
+use rsemu_bus::pci::{
     Bar, BarSpaces, Bars, Bdf, ConfigSpace, Intx, IntxPin, PciBus, PciFunction, config,
 };
-use crate::bus::usb::{MAX_PORTS, UsbBus};
-use crate::core::device::{Device, DeviceClass, PropertySpec, RealizeCtx, ResetKind};
-use crate::core::error::{Error, Result};
-use crate::core::props::{Props, ValueKind};
-use crate::core::sched::LazyHandle;
-use crate::core::space::{AddressSpace, MemAttrs, Perms};
-use crate::core::state::{ChunkReader, ChunkWriter, Sink, Source};
-use crate::core::sync::{AtomicBool, LockRank, Mutex, Ordering};
-use crate::core::wire::{Level, Wire, WireId, WireSink, WireSource};
-use crate::machine::realize::{BindCtx, Instance};
-use crate::machine::validate::ClassSchema;
+use rsemu_bus::usb::{MAX_PORTS, UsbBus};
+use rsemu_core::device::{Device, DeviceClass, PropertySpec, RealizeCtx, ResetKind};
+use rsemu_core::error::{Error, Result};
+use rsemu_core::machine::realize::{BindCtx, Instance};
+use rsemu_core::machine::validate::ClassSchema;
+use rsemu_core::props::{Props, ValueKind};
+use rsemu_core::sched::LazyHandle;
+use rsemu_core::space::{AddressSpace, MemAttrs, Perms};
+use rsemu_core::state::{ChunkReader, ChunkWriter, Sink, Source};
+use rsemu_core::sync::{AtomicBool, LockRank, Mutex, Ordering};
+use rsemu_core::wire::{Level, Wire, WireId, WireSink, WireSource};
 
 /// The class name a machine description writes.
 pub const CLASS_NAME: &str = "usb.xhci-pci";
@@ -174,7 +174,7 @@ pub mod pin {
     /// a board with no interrupt router: a machine with a south bridge collects
     /// the net and leaves this unwired, and a machine without one wires it
     /// straight to an interrupt controller. See
-    /// [`Intx`](crate::bus::pci::Intx).
+    /// [`Intx`](rsemu_bus::pci::Intx).
     ///
     /// Level-triggered, and the AND of `USBCMD.INTE`, `IMAN.IE` and `IMAN.IP`
     /// (xHCI 1.2 §4.17.3) with `COMMAND[10]` clear.
@@ -190,8 +190,8 @@ pub mod pin {
 ///
 /// Separate from [`XhciPci`] because a [`PciFunction`] has to be reachable as
 /// an `Arc<dyn PciFunction>` while [`Device::realize`] only ever has `&self` —
-/// the same shape [`crate::dev::nvme`] and
-/// [`pc::vgapci`](crate::dev::pc::vgapci) use for the same reason. It is also
+/// the same shape [`rsemu_dev_storage::nvme`](https://github.com/rsemu/rsemu-dev-storage/blob/master/src/nvme/mod.rs) and
+/// [`pc::vgapci`](rsemu_dev_pc::vgapci) use for the same reason. It is also
 /// the [`WireSink`] the engine's interrupt output lands on.
 struct Function {
     /// The 256 bytes that are not base address registers. At
@@ -409,11 +409,11 @@ impl XhciPci {
         let mut r = props.reader();
         let pci_name = r.or_str("bus", "pci0")?.to_string();
         let usb_name = r.require_str("usb-bus")?.to_string();
-        let device_no = r.or_range("device", 5u64, 0..=u64::from(crate::bus::pci::MAX_DEVICE))?;
+        let device_no = r.or_range("device", 5u64, 0..=u64::from(rsemu_bus::pci::MAX_DEVICE))?;
         let function_no = r.or_range(
             "function",
             0u64,
-            0..=u64::from(crate::bus::pci::MAX_FUNCTION),
+            0..=u64::from(rsemu_bus::pci::MAX_FUNCTION),
         )?;
         let vendor = r.or_range("vendor-id", 0x1234u64, 0..=0xffff)?;
         let device = r.or_range("device-id", 0x1e31u64, 0..=0xffff)?;
@@ -423,7 +423,7 @@ impl XhciPci {
         let microframe = r.or_range("microframe", 7500u64, 1..=u64::from(u32::MAX))?;
         r.finish()?;
 
-        let usb = crate::bus::usb::buses::attach(props, &usb_name, ports as u8)?;
+        let usb = rsemu_bus::usb::buses::attach(props, &usb_name, ports as u8)?;
         if usb.port_count() < ports as u8 {
             return Err(Error::Config {
                 at: String::from(CLASS_NAME),
@@ -434,7 +434,7 @@ impl XhciPci {
                 ),
             });
         }
-        let pci = crate::bus::pci::buses::attach(props, &pci_name)?;
+        let pci = rsemu_bus::pci::buses::attach(props, &pci_name)?;
         let at = Bdf::new(0, device_no as u8, function_no as u8)?;
         XhciPci::with_buses(
             pci,
@@ -549,7 +549,7 @@ impl XhciPci {
     pub fn attach_space(
         &self,
         space: &Arc<AddressSpace>,
-        requester: crate::core::space::RequesterId,
+        requester: rsemu_core::space::RequesterId,
     ) -> Result<()> {
         self.xhci.attach_space(space, requester);
         self.regs
@@ -758,7 +758,7 @@ static PROPERTIES: &[PropertySpec] = &[
 /// # Errors
 ///
 /// [`Error::Config`] if something already claimed the name.
-pub fn register(registry: &mut crate::core::Registry) -> Result<()> {
+pub fn register(registry: &mut rsemu_core::Registry) -> Result<()> {
     registry.add(&CLASS)
 }
 
@@ -767,24 +767,24 @@ pub fn register(registry: &mut crate::core::Registry) -> Result<()> {
 /// # Errors
 ///
 /// [`Error::Config`] if the class is already bound.
-pub fn bind(bindings: &mut crate::machine::Bindings) -> Result<()> {
+pub fn bind(bindings: &mut rsemu_core::machine::Bindings) -> Result<()> {
     bindings.bind(CLASS_NAME, |props| Ok(Arc::new(XhciPci::new(props)?)))
 }
 
 /// What the validator should know about `usb.xhci-pci`.
 #[must_use]
 pub fn schema() -> ClassSchema {
-    use crate::machine::validate::{PortDir, PropSchema};
+    use rsemu_core::machine::validate::{PortDir, PropSchema};
     ClassSchema::new(CLASS_NAME)
         .prop(PropSchema::new("bus", ValueKind::Str))
         .prop(PropSchema::new("usb-bus", ValueKind::Str).required())
         .prop(
             PropSchema::new("device", ValueKind::Uint)
-                .range(0, u64::from(crate::bus::pci::MAX_DEVICE)),
+                .range(0, u64::from(rsemu_bus::pci::MAX_DEVICE)),
         )
         .prop(
             PropSchema::new("function", ValueKind::Uint)
-                .range(0, u64::from(crate::bus::pci::MAX_FUNCTION)),
+                .range(0, u64::from(rsemu_bus::pci::MAX_FUNCTION)),
         )
         .prop(PropSchema::new("vendor-id", ValueKind::Uint).range(0, 0xffff))
         .prop(PropSchema::new("device-id", ValueKind::Uint).range(0, 0xffff))

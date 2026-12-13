@@ -50,9 +50,9 @@
 
 mod common;
 
-use crate::common::machine::{Machine, catalog};
 use rsemu_bus::usb::{ControlTransfer, DeviceAddress, Progress, UsbBus, buses, host};
 use rsemu_core::clock::GlobalTime;
+use rsemu_core::machine::Machine;
 use rsemu_core::space::MemAttrs;
 use rsemu_core::state::SliceSource;
 use rsemu_core::value::Width;
@@ -371,7 +371,8 @@ machine "usb-dwc2-device-test" {
 "#;
 
 fn boot(bus_name: &str) -> (Machine, Arc<UsbBus>) {
-    let mut options = catalog::build_options().expect("the catalog agrees with itself");
+    let catalog = common::catalog();
+    let mut options = catalog.build_options();
     options.realize.media.insert("firmware", firmware());
     options
         .resolve
@@ -379,9 +380,9 @@ fn boot(bus_name: &str) -> (Machine, Arc<UsbBus>) {
         .push((String::from("usbbus"), String::from(bus_name)));
 
     let bus = buses::open(&options.realize.hosts, bus_name, 1).expect("a bus of this build's");
-    let registry = catalog::registry().expect("a registry");
-    let machine = crate::common::machine::build("usb-dwc2-device-test", BOARD, &registry, &options)
-        .expect("it realizes");
+    let machine =
+        rsemu_core::machine::build("usb-dwc2-device-test", BOARD, catalog.registry(), &options)
+            .expect("it realizes");
     (machine, bus)
 }
 

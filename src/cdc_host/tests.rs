@@ -1,8 +1,8 @@
 use super::*;
-use crate::bus::usb::{Completion, Speed, UsbDevice};
-use crate::host::chardev::CharPort;
 use alloc::collections::VecDeque;
 use alloc::vec;
+use rsemu_bus::usb::{Completion, Speed, UsbDevice};
+use rsemu_core::host::chardev::CharPort;
 
 /// A configuration with a CDC-ACM function as TinyUSB lays one out: the
 /// communications interface with its functional descriptors and

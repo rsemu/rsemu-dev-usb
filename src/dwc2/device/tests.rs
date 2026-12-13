@@ -5,7 +5,7 @@
 //! function directly on either. That is the whole claim: a host puts a token on
 //! the bus, and what answers it is a register file a guest programmed.
 //!
-//! The host half of these tests is [`crate::bus::usb::host::ControlTransfer`],
+//! The host half of these tests is [`rsemu_bus::usb::host::ControlTransfer`],
 //! which is a transfer composer and not a controller — there is no schedule
 //! here, only "issue one transaction and tell me what happened", which is
 //! exactly what a test harness and a `usbfs` bridge both want.
@@ -15,11 +15,11 @@ use super::*;
 use alloc::sync::Arc;
 use alloc::vec;
 
-use crate::bus::usb::{ControlTransfer, Progress, UsbBus, host};
-use crate::core::device::{Device, ResetKind};
-use crate::core::space::{MemAttrs, MemOps, RegionKind};
-use crate::core::state::{MachineShape, Migrations, StateReader, StateWriter};
-use crate::core::wire::Level;
+use rsemu_bus::usb::{ControlTransfer, Progress, UsbBus, host};
+use rsemu_core::device::{Device, ResetKind};
+use rsemu_core::space::{MemAttrs, MemOps, RegionKind};
+use rsemu_core::state::{MachineShape, Migrations, StateReader, StateWriter};
+use rsemu_core::wire::Level;
 
 use super::super::{
     AHBCFG_GINTMSK, CHANNEL_STRIDE, CLASS_NAME, DPID_DATA1, DPID_SETUP, Dwc2Controller, FIFO_BASE,
@@ -29,7 +29,7 @@ use super::super::{
     HPRT_PRST, HPTXFSIZ, MAX_CHANNELS, MIN_FRAME_PHY_CLOCKS, Params, ROOT_PORT, STATE_VERSION,
     TSIZ_DPID_SHIFT, TSIZ_PKTCNT_SHIFT, USBCFG_FDMOD, USBCFG_RESET_VALUE,
 };
-use crate::bus::usb::TransferType;
+use rsemu_bus::usb::TransferType;
 
 /// A frame, in domain ticks: the smallest interval this model honours, so a
 /// test advances time in numbers a person can read.
@@ -1812,7 +1812,7 @@ fn a_v3_snapshot_upgrades_to_v4_and_keeps_its_variants_rule() {
 // ---------------------------------------------------------------------------
 
 use super::super::gate;
-use crate::core::wire::WireId;
+use rsemu_core::wire::WireId;
 
 #[test]
 fn an_undrawn_enable_leaves_the_block_clocked() {
@@ -2005,7 +2005,7 @@ fn an_l4_raises_srqint_as_its_b_session_becomes_valid_and_sedet_as_it_ends() {
 use super::super::{
     AHBCFG_DMAEN, GDFIFOCFG, GLPMCFG, OTGCTL_H7_CURMOD, USBCFG_FHMOD, USBCFG_RESET_VALUE_H7,
 };
-use crate::core::props::Props;
+use rsemu_core::props::Props;
 
 /// An H743's OTG controller as a board builds it: the class with
 /// `variant = "h7"` and nothing else, so every count and `CID` is the
@@ -2417,7 +2417,7 @@ fn a_u5_snapshot_round_trips_its_glpmcfg() {
 // Buffer DMA in device mode (`variant = "esp32s3"` and `"h7"`)
 // ---------------------------------------------------------------------------
 
-use crate::core::space::{AddressSpace, RamStore, Region, RequesterId};
+use rsemu_core::space::{AddressSpace, RamStore, Region, RequesterId};
 
 /// Where the DMA fixtures' RAM starts, and how big it is.
 const DMA_RAM: u64 = 0x3fc8_0000;

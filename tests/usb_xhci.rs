@@ -104,10 +104,10 @@ mod common;
 
 use std::sync::Arc;
 
-use crate::common::machine::{Machine, catalog};
 use rsemu_core::clock::GlobalTime;
 use rsemu_core::dev::medium::Medium;
 use rsemu_core::device::ResetKind;
+use rsemu_core::machine::Machine;
 use rsemu_core::space::{MemAttrs, RamStore};
 use rsemu_core::value::Width;
 
@@ -974,12 +974,13 @@ fn stamp(lba: u64) -> Vec<u8> {
 /// The board from the catalog, and the medium the *host* installed under its
 /// media slot.
 fn board() -> (Machine, Arc<RamStore>) {
+    let catalog = common::catalog();
     let store = Arc::new(RamStore::new(BLOCKS * BLOCK));
     for lba in 0..BLOCKS {
         RamStore::write_at(&store, lba * BLOCK, &stamp(lba)).expect("the image fits");
     }
 
-    let mut options = catalog::build_options().expect("this build's options");
+    let mut options = catalog.build_options();
     options.realize.media.insert("firmware", firmware());
     rsemu_core::dev::medium::install(
         &options.realize.hosts,
@@ -989,10 +990,9 @@ fn board() -> (Machine, Arc<RamStore>) {
     .expect("nothing else claimed the name");
     options.realize.media.insert("usb0", Vec::new());
 
-    let registry = catalog::registry().expect("this build's registry");
-    let entry = &catalog::XHCI_MINI;
+    let entry = &rsemu_dev_usb::machines::XHCI_MINI;
     let mut machine =
-        match crate::common::machine::build(entry.name, entry.source, &registry, &options) {
+        match rsemu_core::machine::build(entry.name, entry.source, catalog.registry(), &options) {
             Ok(m) => m,
             Err(e) => panic!("the board does not realize: {e}"),
         };

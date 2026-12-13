@@ -8,19 +8,19 @@
 //! answers.
 //!
 //! The device on the far end is declared here rather than taken from
-//! [`crate::dev::usb::hid`]: this file has to pass with only `dev-usb-dwc2`
+//! [`crate::hid`]: this file has to pass with only `dev-usb-dwc2`
 //! enabled, and CI runs `cargo test` one feature at a time.
 
 use super::*;
 
-use crate::bus::usb::{
+use alloc::vec;
+use rsemu_bus::usb::{
     ConfigurationDescriptor, Descriptors, DeviceDescriptor, Direction, EndpointDescriptor,
     EndpointDescriptor as Ep, Function, InterfaceDescriptor, Peripheral, UsbDevice, request,
 };
-use alloc::vec;
 
-use crate::core::space::{AddressSpace, RegionKind};
-use crate::core::state::{MachineShape, Migrations, StateReader, StateWriter};
+use rsemu_core::space::{AddressSpace, RegionKind};
+use rsemu_core::state::{MachineShape, Migrations, StateReader, StateWriter};
 
 /// A frame, in domain ticks. The smallest interval this model will honour, so
 /// a test advances time in numbers a person can read.
@@ -1190,7 +1190,7 @@ struct DmaFixture {
 }
 
 fn dma_fixture() -> DmaFixture {
-    use crate::core::space::{RamStore, RequesterId};
+    use rsemu_core::space::{RamStore, RequesterId};
     let bus = Arc::new(UsbBus::new(1));
     let widget = Arc::new(Widget::new(Speed::High));
     let device: Arc<dyn UsbDevice> =

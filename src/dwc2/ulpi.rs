@@ -118,8 +118,8 @@
 //! Linux's `dwc2` and `ulpi` drivers are GPL-2.0 and were not opened
 //! (`ROADMAP.md` §1).
 
-use crate::core::error::{Error, Result};
-use crate::core::state::{Sink, Source};
+use rsemu_core::error::{Error, Result};
+use rsemu_core::state::{Sink, Source};
 
 /// `GPVNDCTL`, the PHY Vendor Control register.
 pub(super) const GPVNDCTL: u64 = 0x034;
@@ -412,8 +412,8 @@ mod tests {
     use super::super::*;
     use super::*;
 
-    use crate::core::space::RegionKind;
-    use crate::core::state::{MachineShape, Migrations, StateReader, StateWriter};
+    use rsemu_core::space::RegionKind;
+    use rsemu_core::state::{MachineShape, Migrations, StateReader, StateWriter};
 
     /// `GUSBCFG` as a device-mode driver on the ULPI PHY leaves it: `FDMOD`,
     /// `TRDT` 5, `PHYSEL` clear.

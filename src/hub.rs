@@ -15,7 +15,7 @@
 //! endpoint. What it *owns* that no other device model does is a second
 //! [`UsbBus`] — its downstream ports — and the port state machine of §11.5 that
 //! decides which of them a transaction may reach. The **routing** that finds a
-//! device down there is [`crate::bus::usb::UsbBus::find`]'s, because the
+//! device down there is [`rsemu_bus::usb::UsbBus::find`]'s, because the
 //! topology belongs to the host and the host's view of it is the fabric.
 //!
 //! ```text
@@ -27,15 +27,15 @@
 //!
 //! # Why it implements `UsbDevice` directly instead of being a `Peripheral`
 //!
-//! [`Peripheral`](crate::bus::usb::Peripheral) is [`Endpoint0`] wrapped around a
+//! [`Peripheral`](rsemu_bus::usb::Peripheral) is [`Endpoint0`] wrapped around a
 //! [`Function`], and [`Endpoint0`] deliberately **holds its lock across the call
 //! into the function** — serving one control request is a single step. That is
 //! fine for every other device here, whose class half only touches its own
 //! state, and it is exactly wrong for a hub: `SetPortFeature(PORT_RESET)` has to
-//! call [`UsbBus::reset_port`](crate::bus::usb::UsbBus::reset_port), which calls
+//! call [`UsbBus::reset_port`](rsemu_bus::usb::UsbBus::reset_port), which calls
 //! `bus_reset` on the device behind the port, which takes *that* device's
 //! `EP0_RANK` lock while this hub's is held. Same rank, so the ladder in
-//! [`crate::bus::usb`] catches it — and it is right to, because it is the
+//! [`rsemu_bus::usb`] catches it — and it is right to, because it is the
 //! re-entrancy contract of `CLAUDE.md` in its plainest form: *mutate your own
 //! state in a short critical section, release it, then make any outward call —
 //! or push the action onto a deferred queue.*
@@ -45,7 +45,7 @@
 //! the port reset, the enable, the connection sample — around each transaction,
 //! with no pipe lock held. That is why this type is a [`UsbDevice`] rather than
 //! a `Peripheral`: the wrapper is where the flush goes. It is the same argument
-//! [`crate::dev::usb::dwc2::device`] makes from the other direction, and it
+//! [`crate::dwc2::device`] makes from the other direction, and it
 //! needed no new lock rank, which is the claim worth making about it.
 //!
 //! # What the host sees, in the order it does it
@@ -63,7 +63,7 @@
 //! 6. `GetPortStatus` again: `PORT_ENABLE` set, `C_PORT_RESET` set, and the
 //!    speed bits saying what was found.
 //! 7. From here the device behind the port answers
-//!    [`DeviceAddress::DEFAULT`](crate::bus::usb::DeviceAddress::DEFAULT) and
+//!    [`DeviceAddress::DEFAULT`](rsemu_bus::usb::DeviceAddress::DEFAULT) and
 //!    the host enumerates it exactly as if it were on a root port.
 //!
 //! # The transaction translator: its registers, not its data path
@@ -116,17 +116,17 @@ use alloc::string::{String, ToString};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use crate::bus::usb::{
+use rsemu_bus::usb::{
     Completion, ConfigurationDescriptor, Descriptors, DeviceAddress, DeviceDescriptor, Direction,
     Endpoint0, EndpointDescriptor, Function, InterfaceDescriptor, MAX_PORTS, Recipient,
     RequestKind, SetupPacket, Speed, Status, TransferType, UsbBus, UsbDevice, buses, request,
 };
-use crate::core::device::{Device, DeviceClass, PropertySpec, RealizeCtx, ResetKind};
-use crate::core::error::{Error, Result};
-use crate::core::props::{Props, ValueKind};
-use crate::core::state::{ChunkReader, ChunkWriter, Sink, Source};
-use crate::core::sync::{LockRank, Mutex};
-use crate::machine::realize::Instance;
+use rsemu_core::device::{Device, DeviceClass, PropertySpec, RealizeCtx, ResetKind};
+use rsemu_core::error::{Error, Result};
+use rsemu_core::machine::realize::Instance;
+use rsemu_core::props::{Props, ValueKind};
+use rsemu_core::state::{ChunkReader, ChunkWriter, Sink, Source};
+use rsemu_core::sync::{LockRank, Mutex};
 
 /// The class name a machine description writes.
 const CLASS_NAME: &str = "usb.hub";
@@ -286,7 +286,7 @@ struct Port {
     powered: bool,
     /// `PORT_ENABLE`: whether a transaction may reach whatever is down there.
     /// Pushed to the downstream bus by [`HubDevice::flush`], which is what
-    /// makes [`crate::bus::usb::UsbBus::find`] able to see it.
+    /// makes [`rsemu_bus::usb::UsbBus::find`] able to see it.
     enabled: bool,
     suspended: bool,
     test: bool,
@@ -754,7 +754,7 @@ pub struct HubDevice {
     ep0: Endpoint0,
     function: Arc<HubFunction>,
     /// The bus this hub's ports form. Handed to
-    /// [`crate::bus::usb::UsbBus::find`] through [`UsbDevice::downstream`],
+    /// [`rsemu_bus::usb::UsbBus::find`] through [`UsbDevice::downstream`],
     /// which is the whole of what routing needs from a hub.
     downstream: Arc<UsbBus>,
 }
@@ -784,7 +784,7 @@ impl HubDevice {
     /// wrapper around every transaction. Three steps, in this order, because
     /// each depends on the last:
     ///
-    /// 1. **Deferred resets.** [`crate::bus::usb::UsbBus::reset_port`] calls
+    /// 1. **Deferred resets.** [`rsemu_bus::usb::UsbBus::reset_port`] calls
     ///    `bus_reset` on the device behind the port, which is an outward call
     ///    into another device at the same lock rank — the thing a class request
     ///    may not do. The reset completes here.
@@ -973,7 +973,7 @@ impl UsbHub {
     ///
     /// # Errors
     ///
-    /// [`crate::core::Error::Property`] for an unknown or missing property,
+    /// [`rsemu_core::Error::Property`] for an unknown or missing property,
     /// [`Error::Config`] for a bad `speed`, a `downstream` equal to `bus`, or a
     /// downstream bus another object already sized too small — and whatever
     /// [`UsbBus::attach`] refuses.
@@ -1054,7 +1054,7 @@ impl UsbHub {
     }
 
     /// The hub as the fabric sees it, for
-    /// [`UsbBus::attach`](crate::bus::usb::UsbBus::attach).
+    /// [`UsbBus::attach`](rsemu_bus::usb::UsbBus::attach).
     #[must_use]
     pub fn device(&self) -> Arc<dyn UsbDevice> {
         Arc::clone(&self.device) as Arc<dyn UsbDevice>
@@ -1115,7 +1115,7 @@ impl UsbHub {
     /// construction is for. So this is where it is caught, and it is caught for
     /// two reasons rather than one:
     ///
-    /// * **Routing would still work** — [`crate::bus::usb::UsbBus::find`] is
+    /// * **Routing would still work** — [`rsemu_bus::usb::UsbBus::find`] is
     ///   bounded — but it would silently do six tiers of pointless work on
     ///   every transaction on the bus.
     /// * **The machine would leak.** A [`UsbBus`] holds an `Arc` to each device
@@ -1146,8 +1146,8 @@ impl UsbHub {
 
         let me = Arc::clone(&self.device) as Arc<dyn UsbDevice>;
         let mut frontier = connected(&self.device.downstream);
-        let mut budget = crate::bus::usb::MAX_DEVICES;
-        for _ in 1..crate::bus::usb::MAX_TIERS {
+        let mut budget = rsemu_bus::usb::MAX_DEVICES;
+        for _ in 1..rsemu_bus::usb::MAX_TIERS {
             let mut next: Vec<Arc<dyn UsbDevice>> = Vec::new();
             for device in frontier {
                 if budget == 0 {
@@ -1349,7 +1349,7 @@ pub static HUB_CLASS: DeviceClass = DeviceClass {
 /// # Errors
 ///
 /// [`Error::Config`] if something already claimed the name.
-pub fn register(registry: &mut crate::core::Registry) -> Result<()> {
+pub fn register(registry: &mut rsemu_core::Registry) -> Result<()> {
     registry.add(&HUB_CLASS)
 }
 
@@ -1358,14 +1358,14 @@ pub fn register(registry: &mut crate::core::Registry) -> Result<()> {
 /// # Errors
 ///
 /// [`Error::Config`] if the class is already bound.
-pub fn bind(bindings: &mut crate::machine::Bindings) -> Result<()> {
+pub fn bind(bindings: &mut rsemu_core::machine::Bindings) -> Result<()> {
     bindings.bind(CLASS_NAME, |props| Ok(Arc::new(UsbHub::new(props)?)))
 }
 
 /// What the validator should know about `usb.hub`.
 #[must_use]
-pub fn schema() -> crate::machine::validate::ClassSchema {
-    use crate::machine::validate::{ClassSchema, PropSchema};
+pub fn schema() -> rsemu_core::machine::validate::ClassSchema {
+    use rsemu_core::machine::validate::{ClassSchema, PropSchema};
     ClassSchema::new(CLASS_NAME)
         .prop(PropSchema::new("bus", ValueKind::Str).required())
         .prop(PropSchema::new("port", ValueKind::Uint).range(0, u64::from(u8::MAX)))

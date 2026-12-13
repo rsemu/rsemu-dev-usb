@@ -7,19 +7,19 @@
 //! structure a driver would build is one this controller can read.
 //!
 //! The device on the far end is a small [`Function`] declared here rather than
-//! [`crate::dev::usb::hid`]: this file has to pass with only `dev-usb-ehci`
+//! [`crate::hid`]: this file has to pass with only `dev-usb-ehci`
 //! enabled, and CI runs `cargo test` one feature at a time.
 
 use super::*;
 
 use alloc::vec::Vec;
 
-use crate::bus::usb::{
+use rsemu_bus::usb::{
     ConfigurationDescriptor, Descriptors, DeviceDescriptor, Direction, EndpointDescriptor,
     Function, InterfaceDescriptor, Peripheral, TransferType, UsbDevice,
 };
-use crate::core::space::{RamStore, RegionKind};
-use crate::core::sync::Mutex;
+use rsemu_core::space::{RamStore, RegionKind};
+use rsemu_core::sync::Mutex;
 
 /// Where guest RAM starts, and how much of it there is.
 const RAM_BASE: u64 = 0x1000;
@@ -676,7 +676,7 @@ fn build_control_in(f: &Fixture, address: u8, setup: SetupPacket, length: u32) {
 fn get_device_descriptor(length: u16) -> SetupPacket {
     SetupPacket {
         request_type: 0x80,
-        request: crate::bus::usb::request::GET_DESCRIPTOR,
+        request: rsemu_bus::usb::request::GET_DESCRIPTOR,
         value: 0x0100,
         index: 0,
         length,
@@ -753,7 +753,7 @@ fn set_address_moves_the_device_and_the_controller_follows_it() {
     // A `SET_ADDRESS`: a SETUP and a zero-length status IN, no data stage.
     let setup = SetupPacket {
         request_type: 0x00,
-        request: crate::bus::usb::request::SET_ADDRESS,
+        request: rsemu_bus::usb::request::SET_ADDRESS,
         value: 5,
         index: 0,
         length: 0,
@@ -806,7 +806,7 @@ fn a_stall_halts_the_queue_head_and_raises_the_error_interrupt() {
     // `GET_DESCRIPTOR(STRING)` — this device has no string table.
     let setup = SetupPacket {
         request_type: 0x80,
-        request: crate::bus::usb::request::GET_DESCRIPTOR,
+        request: rsemu_bus::usb::request::GET_DESCRIPTOR,
         value: 0x0300,
         index: 0,
         length: 8,
@@ -1183,7 +1183,7 @@ fn the_register_file_round_trips() {
 
     let fresh = fixture();
     {
-        let mut reader = crate::core::state::ChunkReader::new(&saved);
+        let mut reader = rsemu_core::state::ChunkReader::new(&saved);
         fresh.controller.hcd().load(&mut reader).expect("it loads");
     }
     let mut again = Vec::new();
@@ -1274,7 +1274,7 @@ fn a_half_finished_queue_resumes_after_a_restore() {
     }
     fresh.poke_bytes(DATA_BUF, &f.peek_bytes(DATA_BUF, 16));
     {
-        let mut reader = crate::core::state::ChunkReader::new(&saved);
+        let mut reader = rsemu_core::state::ChunkReader::new(&saved);
         fresh.controller.hcd().load(&mut reader).expect("it loads");
     }
 

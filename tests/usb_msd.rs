@@ -77,10 +77,10 @@ mod common;
 
 use std::sync::Arc;
 
-use crate::common::machine::{Machine, catalog};
 use rsemu_core::clock::GlobalTime;
 use rsemu_core::dev::medium::Medium;
 use rsemu_core::device::ResetKind;
+use rsemu_core::machine::Machine;
 use rsemu_core::space::{MemAttrs, RamStore};
 use rsemu_core::value::Width;
 
@@ -886,12 +886,13 @@ fn stamp(lba: u64) -> Vec<u8> {
 /// to it is what lets every assertion below check the bytes that reached
 /// storage rather than the bytes that came back over the wire.
 fn board() -> (Machine, Arc<RamStore>) {
+    let catalog = common::catalog();
     let store = Arc::new(RamStore::new(BLOCKS * BLOCK));
     for lba in 0..BLOCKS {
         RamStore::write_at(&store, lba * BLOCK, &stamp(lba)).expect("the image fits");
     }
 
-    let mut options = catalog::build_options().expect("this build's options");
+    let mut options = catalog.build_options();
     options.realize.media.insert("firmware", firmware());
     rsemu_core::dev::medium::install(
         &options.realize.hosts,
@@ -903,10 +904,9 @@ fn board() -> (Machine, Arc<RamStore>) {
     // machine file's `image = "usb0"` finds a slot at all.
     options.realize.media.insert("usb0", Vec::new());
 
-    let registry = catalog::registry().expect("this build's registry");
-    let entry = &catalog::USB_MINI;
+    let entry = &rsemu_dev_usb::machines::USB_MINI;
     let mut machine =
-        match crate::common::machine::build(entry.name, entry.source, &registry, &options) {
+        match rsemu_core::machine::build(entry.name, entry.source, catalog.registry(), &options) {
             Ok(m) => m,
             Err(e) => panic!("the board does not realize: {e}"),
         };

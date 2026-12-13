@@ -8,8 +8,8 @@
 
 use alloc::sync::Arc;
 
-use crate::core::sync::Mutex;
-use crate::host::input::{InputEvent, InputSink};
+use rsemu_core::host::input::{InputEvent, InputSink};
+use rsemu_core::sync::Mutex;
 
 use super::HidMouse;
 
@@ -47,7 +47,7 @@ use super::HidMouse;
 /// # Determinism
 ///
 /// Nothing here is timed and nothing here is stamped. The event arrives from
-/// [`Feed`](crate::host::input::Feed), which the machine hands its round
+/// [`Feed`](rsemu_core::host::input::Feed), which the machine hands its round
 /// instant, so a recorded session
 /// replays into the same deltas — the sink is a pure function of the events it
 /// has seen, which is exactly what makes it replayable.
@@ -77,7 +77,7 @@ impl MouseSink {
     /// `None` for a machine with no pointer — every board in `machines/` today,
     /// which is not an error and must not be reported as one.
     #[must_use]
-    pub fn open(hosts: &crate::core::hosts::HostObjects) -> Option<MouseSink> {
+    pub fn open(hosts: &rsemu_core::hosts::HostObjects) -> Option<MouseSink> {
         capture::take(hosts).map(MouseSink::new)
     }
 
@@ -126,16 +126,16 @@ impl InputSink for MouseSink {
 /// a real pointer's movements are a non-deterministic input crossing into the
 /// machine, and `CLAUDE.md` requires those to go through the record/replay
 /// seam, which does not exist yet". It exists now, and [`MouseSink`] is
-/// downstream of it: a frontend posts to [`Feed`](crate::host::input::Feed)
+/// downstream of it: a frontend posts to [`Feed`](rsemu_core::host::input::Feed)
 /// and the machine delivers at a round boundary it stamped, so the condition that doc set is met rather than
 /// waived.
 pub mod capture {
     use alloc::sync::Arc;
 
-    use crate::core::error::Result;
-    use crate::core::hosts::{Captured, HostKind, HostObjects};
-    use crate::dev::usb::hid::{HidMouse, MOUSE_CLASS};
-    use crate::machine::BuildOptions;
+    use crate::hid::{HidMouse, MOUSE_CLASS};
+    use rsemu_core::error::Result;
+    use rsemu_core::hosts::{Captured, HostKind, HostObjects};
+    use rsemu_core::machine::BuildOptions;
 
     /// Replace `usb.mouse`'s constructor in `options` with one that keeps a
     /// handle.
@@ -148,7 +148,7 @@ pub mod capture {
     ///
     /// # Errors
     ///
-    /// [`crate::core::Error::Config`] if something else has already claimed this
+    /// [`rsemu_core::Error::Config`] if something else has already claimed this
     /// build's capture table for this class.
     pub fn install(options: &mut BuildOptions) -> Result<()> {
         let seen: Arc<Captured<HidMouse>> =
@@ -182,19 +182,20 @@ pub mod capture {
     }
 }
 
-/// The [`InputHook`](crate::host::input::InputHook) for a USB HID mouse: how a
+/// The [`InputHook`](rsemu_core::host::input::InputHook) for a USB HID mouse: how a
 /// frontend finds this sink without naming the family.
-pub const HOOK: crate::host::input::InputHook = crate::host::input::InputHook::new(
+pub const HOOK: rsemu_core::host::input::InputHook = rsemu_core::host::input::InputHook::new(
     "usb.hid-mouse",
-    crate::host::input::InputHook::HID,
+    rsemu_core::host::input::InputHook::HID,
     open_hook,
 )
 .with_install(capture::install);
 
 /// [`HOOK`]'s `open`.
 fn open_hook(
-    hosts: &crate::core::hosts::HostObjects,
-) -> Option<alloc::sync::Arc<dyn crate::host::input::InputSink>> {
-    MouseSink::open(hosts)
-        .map(|s| alloc::sync::Arc::new(s) as alloc::sync::Arc<dyn crate::host::input::InputSink>)
+    hosts: &rsemu_core::hosts::HostObjects,
+) -> Option<alloc::sync::Arc<dyn rsemu_core::host::input::InputSink>> {
+    MouseSink::open(hosts).map(|s| {
+        alloc::sync::Arc::new(s) as alloc::sync::Arc<dyn rsemu_core::host::input::InputSink>
+    })
 }

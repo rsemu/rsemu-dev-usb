@@ -83,7 +83,7 @@
 //!   still works; the isochronous data does not move. Said plainly rather than
 //!   half-implemented.
 //! * **Split transactions**: not modelled, and there is nothing to split to,
-//!   because there is no hub device (`crate::bus::usb`).
+//!   because there is no hub device (`rsemu_bus::usb`).
 //! * **Full and low speed**: EHCI cannot drive them (EHCI 1.0 §4.2). This
 //!   controller does the honest thing and **hands the port to a companion** by
 //!   setting `PORTSC.Port Owner`, exactly as §4.2.2 requires, so a full-speed
@@ -115,21 +115,21 @@ use alloc::sync::{Arc, Weak};
 
 use ::core::fmt;
 
-use crate::bus::usb::{
+use rsemu_bus::usb::{
     Completion, DeviceAddress, HCD_RANK, MAX_PORTS, SetupPacket, Speed, Status, UsbBus, buses,
 };
-use crate::core::device::{Device, DeviceClass, PropertySpec, RealizeCtx, ResetKind};
-use crate::core::error::{BusError, Error, Result};
-use crate::core::props::{Props, ValueKind};
-use crate::core::sched::{AccessKind, LazyHandle};
-use crate::core::space::{
+use rsemu_core::device::{Device, DeviceClass, PropertySpec, RealizeCtx, ResetKind};
+use rsemu_core::error::{BusError, Error, Result};
+use rsemu_core::machine::realize::{BindCtx, Instance};
+use rsemu_core::props::{Props, ValueKind};
+use rsemu_core::sched::{AccessKind, LazyHandle};
+use rsemu_core::space::{
     AccessConstraints, AddressSpace, MemAttrs, MemOps, MemResult, Region, RegionRef, RequesterId,
 };
-use crate::core::state::{ChunkReader, ChunkWriter, Sink, Source};
-use crate::core::sync::{AtomicU32, AtomicU64, LockRank, Mutex, Ordering};
-use crate::core::value::Width;
-use crate::core::wire::{Level, WireSource};
-use crate::machine::realize::{BindCtx, Instance};
+use rsemu_core::state::{ChunkReader, ChunkWriter, Sink, Source};
+use rsemu_core::sync::{AtomicU32, AtomicU64, LockRank, Mutex, Ordering};
+use rsemu_core::value::Width;
+use rsemu_core::wire::{Level, WireSource};
 
 /// The class name a machine description writes.
 const CLASS_NAME: &str = "usb.ehci";
@@ -145,7 +145,7 @@ pub(crate) const STATE_VERSION: u32 = 1;
 /// controller built with the standard layout.
 ///
 /// The value is entirely the implementation's choice — it exists *because* it
-/// varies, which is what lets [`crate::dev::usb::chipidea`] put the operational
+/// varies, which is what lets [`crate::chipidea`](https://docs.rs/rsemu-dev-usb/latest/rsemu_dev_usb/chipidea/) put the operational
 /// registers at `+0x140` without changing anything else.
 pub const DEFAULT_CAPLENGTH: u8 = 0x20;
 
@@ -379,7 +379,7 @@ pub struct Params {
     /// Where the operational registers start, as `CAPLENGTH` reports.
     pub caplength: u8,
     /// Whether this controller has a device role at all — `USBMODE` and the
-    /// rest of [`crate::dev::usb::chipidea`]'s additions.
+    /// rest of [`crate::chipidea`](https://docs.rs/rsemu-dev-usb/latest/rsemu_dev_usb/chipidea/)'s additions.
     ///
     /// `false` for a plain EHCI, which is a host and nothing else, and whose
     /// schedule therefore always runs.
@@ -490,7 +490,7 @@ impl Regs {
 ///
 /// The **engine**, deliberately separate from any register map: an
 /// [`EhciController`] is this plus the standard layout, and a
-/// [`ChipIdea`](crate::dev::usb::chipidea::ChipIdea) is this plus a different
+/// [`ChipIdea`](https://docs.rs/rsemu-dev-usb/latest/rsemu_dev_usb/chipidea/struct.ChipIdea.html) is this plus a different
 /// one. Everything below the register offsets is here, once.
 pub struct Hcd {
     bus: Arc<UsbBus>,
@@ -897,7 +897,7 @@ impl Hcd {
 
     /// Read a dual-role register: `USBMODE`, `OTGSC` and the tuning knobs.
     ///
-    /// Here rather than in [`crate::dev::usb::chipidea`] because they are
+    /// Here rather than in [`crate::chipidea`](https://docs.rs/rsemu-dev-usb/latest/rsemu_dev_usb/chipidea/) because they are
     /// *state*, and state belongs with the engine that snapshots it; what the
     /// variant owns is where in its aperture they appear.
     #[must_use]
@@ -1847,7 +1847,7 @@ struct Outcome {
 ///
 /// The register block is EHCI's own layout: capability registers at zero,
 /// operational registers at `CAPLENGTH`. A SoC that puts them somewhere else
-/// wraps [`Hcd`] instead — see [`crate::dev::usb::chipidea`], which is what
+/// wraps [`Hcd`] instead — see [`crate::chipidea`](https://docs.rs/rsemu-dev-usb/latest/rsemu_dev_usb/chipidea/), which is what
 /// that looks like.
 #[derive(Debug)]
 pub struct EhciController {
@@ -2141,7 +2141,7 @@ pub(crate) static EHCI_PROPERTIES: &[PropertySpec] = &[
 /// # Errors
 ///
 /// [`Error::Config`] if something already claimed the name.
-pub fn register(registry: &mut crate::core::Registry) -> Result<()> {
+pub fn register(registry: &mut rsemu_core::Registry) -> Result<()> {
     registry.add(&EHCI_CLASS)
 }
 
@@ -2150,7 +2150,7 @@ pub fn register(registry: &mut crate::core::Registry) -> Result<()> {
 /// # Errors
 ///
 /// [`Error::Config`] if the class is already bound.
-pub fn bind(bindings: &mut crate::machine::Bindings) -> Result<()> {
+pub fn bind(bindings: &mut rsemu_core::machine::Bindings) -> Result<()> {
     bindings.bind(CLASS_NAME, |props| {
         Ok(Arc::new(EhciController::new(props)?))
     })
@@ -2158,8 +2158,8 @@ pub fn bind(bindings: &mut crate::machine::Bindings) -> Result<()> {
 
 /// What the validator should know about `usb.ehci`.
 #[must_use]
-pub fn schema() -> crate::machine::validate::ClassSchema {
-    use crate::machine::validate::{ClassSchema, PortDir, PropSchema};
+pub fn schema() -> rsemu_core::machine::validate::ClassSchema {
+    use rsemu_core::machine::validate::{ClassSchema, PortDir, PropSchema};
     ClassSchema::new(CLASS_NAME)
         .prop(PropSchema::new("bus", ValueKind::Str).required())
         .prop(PropSchema::new("ports", ValueKind::Uint).range(1, MAX_PORTS as u64))

@@ -23,7 +23,7 @@
 //! case), so that is the default and the descriptors say so.
 //!
 //! The `speed` property exists because that argument is about EHCI, and there is
-//! now a controller it does not apply to: [`crate::dev::usb::dwc2`] is a
+//! now a controller it does not apply to: [`crate::dwc2`] is a
 //! full-speed core, so `speed = "full"` — or `"low"`, which is what a real boot
 //! mouse is — is a device that genuinely enumerates rather than one that
 //! vanishes. The descriptors follow the speed: `bMaxPacketSize0`, `bInterval` in
@@ -58,17 +58,17 @@ use alloc::string::ToString;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use crate::bus::usb::{
+use rsemu_bus::usb::{
     Completion, ConfigurationDescriptor, Descriptors, DeviceDescriptor, Direction,
     EndpointDescriptor, Function, InterfaceDescriptor, Peripheral, SetupPacket, Speed,
     TransferType, UsbDevice, buses,
 };
-use crate::core::device::{Device, DeviceClass, PropertySpec, RealizeCtx, ResetKind};
-use crate::core::error::Result;
-use crate::core::props::{Props, ValueKind};
-use crate::core::state::{ChunkReader, ChunkWriter, Sink, Source};
-use crate::core::sync::{LockRank, Mutex};
-use crate::machine::realize::Instance;
+use rsemu_core::device::{Device, DeviceClass, PropertySpec, RealizeCtx, ResetKind};
+use rsemu_core::error::Result;
+use rsemu_core::machine::realize::Instance;
+use rsemu_core::props::{Props, ValueKind};
+use rsemu_core::state::{ChunkReader, ChunkWriter, Sink, Source};
+use rsemu_core::sync::{LockRank, Mutex};
 
 /// The class name a machine description writes.
 const CLASS_NAME: &str = "usb.mouse";
@@ -326,7 +326,7 @@ impl Function for MouseFunction {
         // `GET_DESCRIPTOR` addressed to the interface (HID 1.11 §7.1.1), which
         // `Endpoint0` forwards here because it is not a type the device
         // framework defines.
-        if setup.request == crate::bus::usb::request::GET_DESCRIPTOR {
+        if setup.request == rsemu_bus::usb::request::GET_DESCRIPTOR {
             let (kind, index) = setup.descriptor();
             return match (kind, index) {
                 (DESC_REPORT, 0) => Some(REPORT_DESCRIPTOR.to_vec()),
@@ -410,7 +410,7 @@ impl HidMouse {
     ///
     /// Properties:
     ///
-    /// * `bus` — the named [`UsbBus`](crate::bus::usb::UsbBus) to plug into. Required.
+    /// * `bus` — the named [`UsbBus`](rsemu_bus::usb::UsbBus) to plug into. Required.
     /// * `port` — which port of it. Defaults to 0.
     /// * `vendor`, `product` — what the device descriptor reports. Default to
     ///   zero, which is what an unbranded device says.
@@ -421,8 +421,8 @@ impl HidMouse {
     ///
     /// # Errors
     ///
-    /// [`Error::Property`](crate::core::Error::Property) for an unknown or missing property, and whatever
-    /// [`UsbBus::attach`](crate::bus::usb::UsbBus::attach) refuses — a port that does not exist, or one that
+    /// [`Error::Property`](rsemu_core::Error::Property) for an unknown or missing property, and whatever
+    /// [`UsbBus::attach`](rsemu_bus::usb::UsbBus::attach) refuses — a port that does not exist, or one that
     /// already has something in it.
     pub fn new(props: &Props) -> Result<HidMouse> {
         let mut r = props.reader();
@@ -431,7 +431,7 @@ impl HidMouse {
         let vendor = r.or_range("vendor", 0u64, 0..=u64::from(u16::MAX))?;
         let product = r.or_range("product", 0u64, 0..=u64::from(u16::MAX))?;
         let spelling = r.or_str("speed", Speed::High.name())?;
-        let speed = Speed::from_name(spelling).ok_or_else(|| crate::core::Error::Config {
+        let speed = Speed::from_name(spelling).ok_or_else(|| rsemu_core::Error::Config {
             at: alloc::string::String::from(CLASS_NAME),
             message: alloc::format!("`speed` is one of {:?}, not `{spelling}`", Speed::NAMES),
         })?;
@@ -448,7 +448,7 @@ impl HidMouse {
 
     /// A mouse plugged into nothing.
     ///
-    /// For a test, or an embedder that owns its own [`UsbBus`](crate::bus::usb::UsbBus) and attaches the
+    /// For a test, or an embedder that owns its own [`UsbBus`](rsemu_bus::usb::UsbBus) and attaches the
     /// device itself with [`HidMouse::device`].
     #[must_use]
     pub fn new_detached(vendor: u16, product: u16) -> HidMouse {
@@ -470,7 +470,7 @@ impl HidMouse {
         }
     }
 
-    /// The mouse as the fabric sees it, for [`UsbBus::attach`](crate::bus::usb::UsbBus::attach).
+    /// The mouse as the fabric sees it, for [`UsbBus::attach`](rsemu_bus::usb::UsbBus::attach).
     #[must_use]
     pub fn device(&self) -> Arc<dyn UsbDevice> {
         Arc::clone(&self.peripheral) as Arc<dyn UsbDevice>
@@ -478,7 +478,7 @@ impl HidMouse {
 
     /// The address the host has given it, or zero before enumeration.
     #[must_use]
-    pub fn address(&self) -> crate::bus::usb::DeviceAddress {
+    pub fn address(&self) -> rsemu_bus::usb::DeviceAddress {
         self.peripheral.address()
     }
 
@@ -611,8 +611,8 @@ pub static MOUSE_CLASS: DeviceClass = DeviceClass {
 ///
 /// # Errors
 ///
-/// [`Error::Config`](crate::core::Error::Config) if something already claimed the name.
-pub fn register(registry: &mut crate::core::Registry) -> Result<()> {
+/// [`Error::Config`](rsemu_core::Error::Config) if something already claimed the name.
+pub fn register(registry: &mut rsemu_core::Registry) -> Result<()> {
     registry.add(&MOUSE_CLASS)
 }
 
@@ -620,15 +620,15 @@ pub fn register(registry: &mut crate::core::Registry) -> Result<()> {
 ///
 /// # Errors
 ///
-/// [`Error::Config`](crate::core::Error::Config) if the class is already bound.
-pub fn bind(bindings: &mut crate::machine::Bindings) -> Result<()> {
+/// [`Error::Config`](rsemu_core::Error::Config) if the class is already bound.
+pub fn bind(bindings: &mut rsemu_core::machine::Bindings) -> Result<()> {
     bindings.bind(CLASS_NAME, |props| Ok(Arc::new(HidMouse::new(props)?)))
 }
 
 /// What the validator should know about `usb.mouse`.
 #[must_use]
-pub fn schema() -> crate::machine::validate::ClassSchema {
-    use crate::machine::validate::{ClassSchema, PropSchema};
+pub fn schema() -> rsemu_core::machine::validate::ClassSchema {
+    use rsemu_core::machine::validate::{ClassSchema, PropSchema};
     ClassSchema::new(CLASS_NAME)
         .prop(PropSchema::new("bus", ValueKind::Str).required())
         .prop(PropSchema::new("port", ValueKind::Uint).range(0, u64::from(u8::MAX)))

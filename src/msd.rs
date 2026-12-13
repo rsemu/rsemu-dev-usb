@@ -3,7 +3,7 @@
 //!
 //! # Why this device and not another controller
 //!
-//! Everything else that hangs off [`crate::bus::usb`] is a *controller* or a
+//! Everything else that hangs off [`rsemu_bus::usb`] is a *controller* or a
 //! toy. This is the first USB device model whose answers come from somewhere —
 //! the same [`Medium`] an ATA drive, an AHCI port and an NVMe namespace read
 //! and write, so `--drive usb0=disk.qcow2` reaches a guest over USB for the
@@ -11,7 +11,7 @@
 //! whole point of it: USB stops being a bus with a mouse on it.
 //!
 //! It needs **no new host controller**. Bulk-Only Transport is, as its name
-//! says, two bulk endpoints and the default pipe — and [`crate::dev::usb::ehci`]
+//! says, two bulk endpoints and the default pipe — and [`crate::ehci`]
 //! already walks bulk queue heads, keeps data toggles, honours short packets
 //! and turns a `STALL` into a halted qTD. So a guest driver reaches this device
 //! through a controller that was finished before it existed, which is the test
@@ -50,7 +50,7 @@
 //! the value of its bulk data toggle bits and endpoint STALL conditions", and
 //! §5.3.4 makes Reset Recovery the class reset **followed by** a
 //! `CLEAR_FEATURE(ENDPOINT_HALT)` on each bulk pipe. Modelling that honestly is
-//! why [`crate::bus::usb::Function`] grew [`Function::halt_cleared`]: this
+//! why [`rsemu_bus::usb::Function`] grew [`Function::halt_cleared`]: this
 //! device halts a pipe itself, as a protocol signal, and only the host's
 //! `CLEAR_FEATURE` may let it go.
 //!
@@ -106,19 +106,19 @@ use alloc::string::{String, ToString};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use crate::bus::usb::{
+use rsemu_bus::usb::{
     Completion, ConfigurationDescriptor, Descriptors, DeviceDescriptor, Direction,
     EndpointDescriptor, Function, InterfaceDescriptor, Peripheral, Recipient, RequestKind,
     SetupPacket, Speed, TransferType, UsbDevice, buses,
 };
-use crate::core::device::{Device, DeviceClass, PropertySpec, RealizeCtx, ResetKind};
-use crate::core::error::{BusError, Error, Result};
-use crate::core::props::{Props, ValueKind};
-use crate::core::space::RamStore;
-use crate::core::state::{ChunkReader, ChunkWriter, Sink, Source};
-use crate::core::sync::{LockRank, Mutex};
-use crate::dev::medium::{self as medium, Medium, Snapshot};
-use crate::machine::realize::Instance;
+use rsemu_core::dev::medium::{self as medium, Medium, Snapshot};
+use rsemu_core::device::{Device, DeviceClass, PropertySpec, RealizeCtx, ResetKind};
+use rsemu_core::error::{BusError, Error, Result};
+use rsemu_core::machine::realize::Instance;
+use rsemu_core::props::{Props, ValueKind};
+use rsemu_core::space::RamStore;
+use rsemu_core::state::{ChunkReader, ChunkWriter, Sink, Source};
+use rsemu_core::sync::{LockRank, Mutex};
 
 /// The class name a machine description writes.
 const CLASS_NAME: &str = "usb.storage";
@@ -1487,7 +1487,7 @@ impl UsbStorage {
     ///
     /// Properties:
     ///
-    /// * `bus` — the named [`crate::bus::usb::UsbBus`] to plug into. Required.
+    /// * `bus` — the named [`rsemu_bus::usb::UsbBus`] to plug into. Required.
     /// * `port` — which port of it. Defaults to 0.
     /// * `image` — the **media slot** the bytes come from. A [`Medium`] the
     ///   host installed under that name — what `rsemu run … --drive usb0=disk.img`
@@ -1533,8 +1533,8 @@ impl UsbStorage {
         let serial = r.or_str("serial", "0123456789AB")?.to_string();
         let spelling = r.or_str("speed", Speed::High.name())?.to_string();
         let media = r.optional_media("image")?;
-        let slot = media.map(crate::core::props::Media::name);
-        let image = media.map(crate::core::props::Media::to_bytes);
+        let slot = media.map(rsemu_core::props::Media::name);
+        let image = media.map(rsemu_core::props::Media::to_bytes);
         r.finish()?;
 
         let speed = Speed::from_name(&spelling).ok_or_else(|| Error::Config {
@@ -1674,7 +1674,7 @@ impl UsbStorage {
     }
 
     /// The disk as the fabric sees it, for
-    /// [`UsbBus::attach`](crate::bus::usb::UsbBus::attach).
+    /// [`UsbBus::attach`](rsemu_bus::usb::UsbBus::attach).
     #[must_use]
     pub fn device(&self) -> Arc<dyn UsbDevice> {
         Arc::clone(&self.peripheral) as Arc<dyn UsbDevice>
@@ -1682,7 +1682,7 @@ impl UsbStorage {
 
     /// The address the host has given it, or zero before enumeration.
     #[must_use]
-    pub fn address(&self) -> crate::bus::usb::DeviceAddress {
+    pub fn address(&self) -> rsemu_bus::usb::DeviceAddress {
         self.peripheral.address()
     }
 
@@ -1837,7 +1837,7 @@ impl Device for UsbStorage {
         self.function
             .media
             .flush()
-            .map_err(|e| crate::dev::medium::error_at(0, e))
+            .map_err(|e| rsemu_core::dev::medium::error_at(0, e))
     }
 
     fn save(&self, w: &mut ChunkWriter<'_>) -> Result<()> {
@@ -2020,7 +2020,7 @@ pub static STORAGE_CLASS: DeviceClass = DeviceClass {
 /// # Errors
 ///
 /// [`Error::Config`] if something already claimed the name.
-pub fn register(registry: &mut crate::core::Registry) -> Result<()> {
+pub fn register(registry: &mut rsemu_core::Registry) -> Result<()> {
     registry.add(&STORAGE_CLASS)
 }
 
@@ -2029,14 +2029,14 @@ pub fn register(registry: &mut crate::core::Registry) -> Result<()> {
 /// # Errors
 ///
 /// [`Error::Config`] if the class is already bound.
-pub fn bind(bindings: &mut crate::machine::Bindings) -> Result<()> {
+pub fn bind(bindings: &mut rsemu_core::machine::Bindings) -> Result<()> {
     bindings.bind(CLASS_NAME, |props| Ok(Arc::new(UsbStorage::new(props)?)))
 }
 
 /// What the validator should know about `usb.storage`.
 #[must_use]
-pub fn schema() -> crate::machine::validate::ClassSchema {
-    use crate::machine::validate::{ClassSchema, PropSchema};
+pub fn schema() -> rsemu_core::machine::validate::ClassSchema {
+    use rsemu_core::machine::validate::{ClassSchema, PropSchema};
     ClassSchema::new(CLASS_NAME)
         .prop(PropSchema::new("bus", ValueKind::Str).required())
         .prop(PropSchema::new("port", ValueKind::Uint).range(0, u64::from(u8::MAX)))

@@ -4,7 +4,7 @@
 //! [`UsbBus::read`], [`UsbBus::write`] — rather than calling a method on the
 //! function, because the thing worth testing is that a sequence of transactions
 //! a real driver would issue is one this device answers. The enumeration half
-//! uses [`crate::bus::usb::ControlTransfer`], which is the host-side composer
+//! uses [`rsemu_bus::usb::ControlTransfer`], which is the host-side composer
 //! the fabric already ships for exactly this.
 //!
 //! Data is asserted **against the medium** and never against the device's own
@@ -14,8 +14,8 @@
 
 use super::*;
 
-use crate::bus::usb::{ControlTransfer, DeviceAddress, Progress, Status, UsbBus, host};
-use crate::core::space::RamStore;
+use rsemu_bus::usb::{ControlTransfer, DeviceAddress, Progress, Status, UsbBus, host};
+use rsemu_core::space::RamStore;
 
 /// Bytes in a logical block, for every test here.
 const BLOCK: u64 = 512;
@@ -371,7 +371,7 @@ fn a_low_speed_disk_is_refused_at_construction() {
     // USB 2.0 §5.8: there are no bulk transfers at low speed, so a low-speed
     // Bulk-Only device is not a device that enumerates badly — it is one that
     // cannot exist.
-    let props = crate::core::props::Props::new()
+    let props = rsemu_core::props::Props::new()
         .with("bus", "usb-low")
         .with("size", 32768u64)
         .with("speed", "low");
@@ -637,8 +637,8 @@ fn test_unit_ready_and_the_other_no_data_commands_pass() {
 fn clear_halt(bus: &UsbBus, endpoint: u8) {
     let setup = SetupPacket {
         request_type: 0x02,
-        request: crate::bus::usb::request::CLEAR_FEATURE,
-        value: crate::bus::usb::feature::ENDPOINT_HALT,
+        request: rsemu_bus::usb::request::CLEAR_FEATURE,
+        value: rsemu_bus::usb::feature::ENDPOINT_HALT,
         index: u16::from(endpoint),
         length: 0,
     };

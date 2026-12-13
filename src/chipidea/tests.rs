@@ -1,5 +1,5 @@
 use super::*;
-use crate::bus::usb::UsbBus;
+use rsemu_bus::usb::UsbBus;
 
 fn build() -> ChipIdea {
     ChipIdea::with_bus(
@@ -18,7 +18,7 @@ fn build() -> ChipIdea {
 fn ops(device: &ChipIdea) -> Arc<dyn MemOps> {
     let region = device.region("").expect("the register block");
     match region.kind() {
-        crate::core::space::RegionKind::Io(ops) => Arc::clone(ops),
+        rsemu_core::space::RegionKind::Io(ops) => Arc::clone(ops),
         other => panic!("expected an io region, got {other:?}"),
     }
 }
@@ -295,7 +295,7 @@ fn the_variant_registers_round_trip() {
 
     let fresh = build();
     {
-        let mut reader = crate::core::state::ChunkReader::new(&first);
+        let mut reader = rsemu_core::state::ChunkReader::new(&first);
         fresh.hcd.load(&mut reader).expect("it loads");
         let restored = VariantRegs {
             ttctrl: reader.read_u32().expect("ttctrl"),

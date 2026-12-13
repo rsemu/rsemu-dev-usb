@@ -20,12 +20,12 @@
 //!   OUT    ─────────────────► DOEPCTLn.EPENA?  RX FIFO ──────────► GRXSTSP, DFIFO
 //! ```
 //!
-//! # It is a [`UsbDevice`], not a [`Peripheral`](crate::bus::usb::Peripheral)
+//! # It is a [`UsbDevice`], not a [`Peripheral`](rsemu_bus::usb::Peripheral)
 //!
 //! That is the whole seam question, and it is worth stating plainly because the
-//! tempting answer is wrong. [`crate::bus::usb::Peripheral`] is
-//! [`crate::bus::usb::Endpoint0`] wrapped around a
-//! [`crate::bus::usb::Function`]: it answers the eleven standard requests of
+//! tempting answer is wrong. [`rsemu_bus::usb::Peripheral`] is
+//! [`rsemu_bus::usb::Endpoint0`] wrapped around a
+//! [`rsemu_bus::usb::Function`]: it answers the eleven standard requests of
 //! USB 2.0 §9.4 **in the emulator**, out of a descriptor table the emulator
 //! holds. That is exactly what must *not* happen here. In device mode the
 //! guest's firmware owns `GET_DESCRIPTOR`, owns `SET_ADDRESS`, owns the
@@ -59,7 +59,7 @@
 //! `0x0000_0002` for that reason. So a board with one of those cores does not
 //! have a device on the bus until its firmware clears that bit, which is
 //! exactly what a real board does with the pull-up on D+. Clearing it is what
-//! calls [`UsbBus::attach`](crate::bus::usb::UsbBus::attach); setting it again,
+//! calls [`UsbBus::attach`](rsemu_bus::usb::UsbBus::attach); setting it again,
 //! or selecting host mode, is what calls `detach`.
 //!
 //! The F2/F4 core is the exception: RM0033 and RM0090 give `DCTL` the reset
@@ -227,10 +227,10 @@ use ::core::fmt;
 use alloc::collections::VecDeque;
 use alloc::vec::Vec;
 
-use crate::bus::usb::{Completion, DeviceAddress, SetupPacket, Speed, Status, UsbDevice};
-use crate::core::error::{Error, Result};
-use crate::core::state::{Sink, Source};
 use alloc::sync::Weak;
+use rsemu_bus::usb::{Completion, DeviceAddress, SetupPacket, Speed, Status, UsbDevice};
+use rsemu_core::error::{Error, Result};
+use rsemu_core::state::{Sink, Source};
 
 use super::{
     DPID_DATA0, Dwc2, GAHBCFG, PKTSTS_IN_COMPLETE, PKTSTS_IN_DATA, RXSTS_BCNT_SHIFT,
@@ -1403,7 +1403,7 @@ pub(super) fn load<'a, S: Source<'a> + ?Sized>(r: &mut S, variant: Variant) -> R
 /// The core in device mode, seen from the bus.
 ///
 /// A separate object rather than an `impl` on [`Dwc2`] itself so that plugging
-/// it into a [`UsbBus`](crate::bus::usb::UsbBus) does not make a reference
+/// it into a [`UsbBus`](rsemu_bus::usb::UsbBus) does not make a reference
 /// cycle: the bus holds this, this holds a [`Weak`] back to the core, and the
 /// core holds the bus. Nothing keeps anything else alive after the machine is
 /// dropped.

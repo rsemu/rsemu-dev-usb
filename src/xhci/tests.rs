@@ -17,12 +17,12 @@ use super::*;
 use ::core::cell::Cell;
 use alloc::vec;
 
-use crate::bus::usb::{
+use rsemu_bus::usb::{
     ConfigurationDescriptor, Descriptors, DeviceDescriptor, Direction, EndpointDescriptor,
     Function, InterfaceDescriptor, Peripheral, TransferType,
 };
-use crate::core::space::{MemOps, RamStore, RegionKind};
-use crate::core::state::{ChunkReader, MachineShape, Migrations, StateReader, StateWriter};
+use rsemu_core::space::{MemOps, RamStore, RegionKind};
+use rsemu_core::state::{ChunkReader, MachineShape, Migrations, StateReader, StateWriter};
 
 // ---------------------------------------------------------------------------
 // The map both sides agree on
@@ -704,7 +704,7 @@ fn address_device_gives_the_device_an_address_and_writes_the_output_context() {
 
 #[test]
 fn an_input_context_at_the_top_of_the_address_space_wraps_rather_than_overflowing() {
-    use crate::core::space::UnassignedPolicy;
+    use rsemu_core::space::UnassignedPolicy;
     // The Input Context Pointer is 64 bits out of a Command TRB (§6.4.3.4),
     // and the Slot and Endpoint Contexts are at 20h and 40h past it. On a bus
     // whose unassigned policy answers rather than faults, a pointer in the
@@ -860,7 +860,7 @@ fn a_control_transfer_moves_a_descriptor_out_of_the_device() {
     // GET_DESCRIPTOR(Device), as three TDs: Setup, Data, Status (§4.11.2.2).
     let setup = SetupPacket {
         request_type: Direction::BIT,
-        request: crate::bus::usb::request::GET_DESCRIPTOR,
+        request: rsemu_bus::usb::request::GET_DESCRIPTOR,
         value: 0x0100,
         index: 0,
         length: 18,

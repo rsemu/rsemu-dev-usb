@@ -1,54 +1,4 @@
 //! USB host controllers and USB device models.
-//!
-//! The bus itself — devices, endpoints, transfers, descriptors, enumeration —
-//! is [`crate::bus::usb`], and nothing here is in its signatures. What lives in
-//! this module is the two ends that hang off it: the **host controllers** that
-//! turn a schedule in guest memory into transactions, and the **device models**
-//! that answer them.
-//!
-//! | Module | Feature | Covers |
-//! | --- | --- | --- |
-//! | [`ehci`] | `dev-usb-ehci` | a generic EHCI host controller: the register file of EHCI 1.0 and the QH/qTD schedule walker that DMA-reads it out of guest RAM |
-//! | [`dwc2`] | `dev-usb-dwc2` | a Synopsys DesignWare USB 2.0 OTG controller — STM32's OTG_FS — with host channels and a shared FIFO instead of a schedule in guest memory, **in both roles**: host, and device, where the guest is the peripheral |
-//! | [`chipidea`] | `dev-usb-chipidea` | the ChipIdea/ARC dual-role variant of the same controller: a `+0x140` operational offset, an `ID` register and a `USBMODE` role select |
-//! | [`cdc_host`] | `dev-usb-cdc-host` | a host for one port that bridges the device's CDC-ACM serial port to a character port: a console for firmware that prints over USB |
-//! | [`hid`] | `dev-usb-hid` | a USB HID boot-protocol mouse: the smallest device that proves the stack |
-//! | [`hub`] | `dev-usb-hub` | a USB 2.0 hub: downstream ports, the class requests of §11.24.2 and a status change endpoint — the device that makes the bus a tree |
-//! | [`xhci`] | `dev-usb-xhci` | an xHCI host controller: rings and contexts in guest RAM instead of linked lists, a command ring, an event ring with an ERST, and one interrupter |
-//! | [`xhci::pci`] | `dev-usb-xhci-pci` | the same controller as a **PCI function**: class code `0C0330h`, its register block behind a base address register, `INTA#` onto the fabric's shared net — the attachment that lets a PC board carry a USB port at all |
-//! | [`msd`] | `dev-usb-msd` | a USB mass storage device: Bulk-Only Transport and a SCSI command set over two bulk endpoints, backed by the same [`Medium`](crate::dev::medium::Medium) an ATA drive or an NVMe namespace reads |
-//!
-//! # The layering, and why it is the point
-//!
-//! [`chipidea`] contains **no schedule walker, no qTD decoding and no DMA**.
-//! All of that is [`ehci::Hcd`], which is the controller as EHCI 1.0 defines
-//! it; the ChipIdea module is a register map that hands the same engine the
-//! same writes at different offsets, plus the handful of registers that are the
-//! vendor's own. That is the test of whether the split is real: the next
-//! controller that embeds an EHCI core — and there are many — is another
-//! register map and nothing else.
-//!
-//! [`xhci`] is the other half of the same claim, from the far side. It shares
-//! *nothing* with [`ehci`] — rings and contexts instead of linked lists, a Cycle
-//! bit instead of an Active bit, an event ring the controller produces instead
-//! of a status field it writes back — and it still needed no change to
-//! [`crate::bus::usb`], because the seam there is a transaction and a
-//! transaction is a transaction whatever built the schedule. [`msd`]'s disk
-//! answers both without knowing which is asking.
-//!
-//! # Both directions, and what that cost the fabric
-//!
-//! [`dwc2`]'s device mode is the first thing in this tree where the *guest* is
-//! the peripheral: a host somewhere else issues a `GET_DESCRIPTOR` and guest
-//! firmware answers it out of its own endpoint FIFO. It is a
-//! [`UsbDevice`](crate::bus::usb::UsbDevice) and **not** a
-//! [`Peripheral`](crate::bus::usb::Peripheral), because a `Peripheral` answers
-//! USB 2.0 §9.4 inside the emulator and that is precisely the job the guest is
-//! there to do. What [`crate::bus::usb`] had to grow for it was two additive
-//! things — a start-of-frame broadcast and a host-side transfer composer — plus
-//! one comment that had become untrue. All three are argued where they live.
-//!
-//! Everything here is `no_std + alloc` and names no host facility.
 
 #![cfg(any(
     feature = "dev-usb-ehci",
@@ -60,6 +10,58 @@
     feature = "dev-usb-hub",
     feature = "dev-usb-xhci"
 ))]
+
+//!
+//! The bus itself — devices, endpoints, transfers, descriptors, enumeration —
+//! is [`rsemu_bus::usb`], and nothing here is in its signatures. What lives in
+//! this module is the two ends that hang off it: the **host controllers** that
+//! turn a schedule in guest memory into transactions, and the **device models**
+//! that answer them.
+//!
+//! | Module | Feature | Covers |
+//! | --- | --- | --- |
+//! | [`ehci`] | `dev-usb-ehci` | a generic EHCI host controller: the register file of EHCI 1.0 and the QH/qTD schedule walker that DMA-reads it out of guest RAM |
+//! | [`dwc2`](https://docs.rs/rsemu-dev-usb/latest/rsemu_dev_usb/dwc2/) | `dev-usb-dwc2` | a Synopsys DesignWare USB 2.0 OTG controller — STM32's OTG_FS — with host channels and a shared FIFO instead of a schedule in guest memory, **in both roles**: host, and device, where the guest is the peripheral |
+//! | [`chipidea`](https://docs.rs/rsemu-dev-usb/latest/rsemu_dev_usb/chipidea/) | `dev-usb-chipidea` | the ChipIdea/ARC dual-role variant of the same controller: a `+0x140` operational offset, an `ID` register and a `USBMODE` role select |
+//! | [`cdc_host`](https://docs.rs/rsemu-dev-usb/latest/rsemu_dev_usb/cdc_host/) | `dev-usb-cdc-host` | a host for one port that bridges the device's CDC-ACM serial port to a character port: a console for firmware that prints over USB |
+//! | [`hid`](https://docs.rs/rsemu-dev-usb/latest/rsemu_dev_usb/hid/) | `dev-usb-hid` | a USB HID boot-protocol mouse: the smallest device that proves the stack |
+//! | [`hub`](https://docs.rs/rsemu-dev-usb/latest/rsemu_dev_usb/hub/) | `dev-usb-hub` | a USB 2.0 hub: downstream ports, the class requests of §11.24.2 and a status change endpoint — the device that makes the bus a tree |
+//! | [`xhci`](https://docs.rs/rsemu-dev-usb/latest/rsemu_dev_usb/xhci/) | `dev-usb-xhci` | an xHCI host controller: rings and contexts in guest RAM instead of linked lists, a command ring, an event ring with an ERST, and one interrupter |
+//! | [`xhci::pci`](https://docs.rs/rsemu-dev-usb/latest/rsemu_dev_usb/xhci/pci/) | `dev-usb-xhci-pci` | the same controller as a **PCI function**: class code `0C0330h`, its register block behind a base address register, `INTA#` onto the fabric's shared net — the attachment that lets a PC board carry a USB port at all |
+//! | [`msd`](https://docs.rs/rsemu-dev-usb/latest/rsemu_dev_usb/msd/) | `dev-usb-msd` | a USB mass storage device: Bulk-Only Transport and a SCSI command set over two bulk endpoints, backed by the same [`Medium`](https://docs.rs/rsemu-core/latest/rsemu_core/dev/medium/trait.Medium.html) an ATA drive or an NVMe namespace reads |
+//!
+//! # The layering, and why it is the point
+//!
+//! [`chipidea`](https://docs.rs/rsemu-dev-usb/latest/rsemu_dev_usb/chipidea/) contains **no schedule walker, no qTD decoding and no DMA**.
+//! All of that is [`ehci::Hcd`], which is the controller as EHCI 1.0 defines
+//! it; the ChipIdea module is a register map that hands the same engine the
+//! same writes at different offsets, plus the handful of registers that are the
+//! vendor's own. That is the test of whether the split is real: the next
+//! controller that embeds an EHCI core — and there are many — is another
+//! register map and nothing else.
+//!
+//! [`xhci`](https://docs.rs/rsemu-dev-usb/latest/rsemu_dev_usb/xhci/) is the other half of the same claim, from the far side. It shares
+//! *nothing* with [`ehci`] — rings and contexts instead of linked lists, a Cycle
+//! bit instead of an Active bit, an event ring the controller produces instead
+//! of a status field it writes back — and it still needed no change to
+//! [`rsemu_bus::usb`], because the seam there is a transaction and a
+//! transaction is a transaction whatever built the schedule. [`msd`](https://docs.rs/rsemu-dev-usb/latest/rsemu_dev_usb/msd/)'s disk
+//! answers both without knowing which is asking.
+//!
+//! # Both directions, and what that cost the fabric
+//!
+//! [`dwc2`](https://docs.rs/rsemu-dev-usb/latest/rsemu_dev_usb/dwc2/)'s device mode is the first thing in this tree where the *guest* is
+//! the peripheral: a host somewhere else issues a `GET_DESCRIPTOR` and guest
+//! firmware answers it out of its own endpoint FIFO. It is a
+//! [`UsbDevice`](rsemu_bus::usb::UsbDevice) and **not** a
+//! [`Peripheral`](rsemu_bus::usb::Peripheral), because a `Peripheral` answers
+//! USB 2.0 §9.4 inside the emulator and that is precisely the job the guest is
+//! there to do. What [`rsemu_bus::usb`] had to grow for it was two additive
+//! things — a start-of-frame broadcast and a host-side transfer composer — plus
+//! one comment that had become untrue. All three are argued where they live.
+//!
+//! Everything here is `no_std + alloc` and names no host facility.
+
 #![cfg_attr(not(feature = "std"), no_std)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
@@ -67,39 +69,6 @@ extern crate alloc;
 
 /// Package version of this crate, for recording the build alongside a snapshot.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-
-// Path-preserving imports (rsemu docs/split/design.md §1.1). The code here
-// moved out of the rsemu monolith and still names `crate::core::…`,
-// `crate::dev::…` and so on; these resolve those paths to the crates that
-// hold them now. Transitional: the paths can be rewritten to the direct form
-// at leisure.
-#[allow(unused_imports)]
-use rsemu_bus as bus;
-#[allow(unused_imports)]
-use rsemu_core as core;
-#[allow(unused_imports)]
-use rsemu_core::host;
-#[allow(unused_imports)]
-use rsemu_core::machine;
-#[allow(unused_imports)]
-pub(crate) mod cpu {
-    #[cfg(feature = "rsemu-cpu-riscv")]
-    pub(crate) use rsemu_cpu_riscv as riscv;
-}
-#[allow(unused_imports)]
-pub(crate) mod dev {
-    pub(crate) use crate as usb;
-    pub(crate) use rsemu_core::dev::*;
-    pub(crate) use rsemu_core::dt::fdt;
-    #[cfg(feature = "rsemu-dev-platform")]
-    pub(crate) use rsemu_dev_platform as platform;
-    #[cfg(feature = "rsemu-dev-platform")]
-    pub(crate) use rsemu_dev_platform::*;
-    #[cfg(feature = "rsemu-dev-storage")]
-    pub(crate) use rsemu_dev_storage as storage;
-    #[cfg(feature = "rsemu-dev-storage")]
-    pub(crate) use rsemu_dev_storage::*;
-}
 
 #[cfg(feature = "dev-usb-cdc-host")]
 #[cfg_attr(docsrs, doc(cfg(feature = "dev-usb-cdc-host")))]
@@ -136,14 +105,14 @@ pub mod xhci;
 pub mod machines;
 
 /// Register every USB class this build has with a
-/// [`Catalog`](crate::machine::Catalog), under the family key `dev-usb`: its
+/// [`Catalog`](rsemu_core::machine::Catalog), under the family key `dev-usb`: its
 /// classes, bindings, schemas and snapshot migrations (`docs/split/design.md`
 /// §2.1). A second call is a no-op.
 ///
 /// # Errors
 ///
 /// If another family already claimed one of the classes or migration steps.
-pub fn register(c: &mut crate::machine::Catalog) -> crate::core::Result<()> {
+pub fn register(c: &mut rsemu_core::machine::Catalog) -> rsemu_core::Result<()> {
     c.versioned_family("dev-usb", crate::VERSION, |c| {
         c.add_classes(register_classes, bind, schemas())?;
         #[cfg(feature = "dev-usb-dwc2")]
@@ -159,8 +128,8 @@ pub fn register(c: &mut crate::machine::Catalog) -> crate::core::Result<()> {
 ///
 /// # Errors
 ///
-/// [`crate::core::Error::Config`] if something already claimed one of the names.
-pub fn register_classes(registry: &mut crate::core::Registry) -> crate::core::Result<()> {
+/// [`rsemu_core::Error::Config`] if something already claimed one of the names.
+pub fn register_classes(registry: &mut rsemu_core::Registry) -> rsemu_core::Result<()> {
     #[cfg(feature = "dev-usb-ehci")]
     ehci::register(registry)?;
     #[cfg(feature = "dev-usb-chipidea")]
@@ -188,7 +157,7 @@ pub fn register_classes(registry: &mut crate::core::Registry) -> crate::core::Re
 /// # Errors
 ///
 /// As [`register`].
-pub fn bind(bindings: &mut crate::machine::Bindings) -> crate::core::Result<()> {
+pub fn bind(bindings: &mut rsemu_core::machine::Bindings) -> rsemu_core::Result<()> {
     #[cfg(feature = "dev-usb-ehci")]
     ehci::bind(bindings)?;
     #[cfg(feature = "dev-usb-chipidea")]
@@ -218,7 +187,7 @@ pub fn bind(bindings: &mut crate::machine::Bindings) -> crate::core::Result<()> 
 // some builds". `machine::catalog` carries the same note for the same reason.
 #[must_use]
 #[allow(unused_mut, clippy::vec_init_then_push)]
-pub fn schemas() -> alloc::vec::Vec<crate::machine::validate::ClassSchema> {
+pub fn schemas() -> alloc::vec::Vec<rsemu_core::machine::validate::ClassSchema> {
     let mut out = alloc::vec::Vec::new();
     #[cfg(feature = "dev-usb-ehci")]
     out.push(ehci::schema());

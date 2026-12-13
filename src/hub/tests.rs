@@ -6,9 +6,9 @@
 
 use super::*;
 
-use crate::bus::usb::host::{ControlTransfer, Progress};
-use crate::bus::usb::{DeviceAddress, MAX_TIERS, Status, request};
-use crate::core::state::ChunkReader;
+use rsemu_bus::usb::host::{ControlTransfer, Progress};
+use rsemu_bus::usb::{DeviceAddress, MAX_TIERS, Status, request};
+use rsemu_core::state::ChunkReader;
 
 /// The address the harness gives the hub, and the one it gives the device
 /// behind it. Different on purpose: a reply that came back from the wrong tier
@@ -84,7 +84,7 @@ fn tree(hub_speed: Speed, device: Arc<dyn UsbDevice>) -> (Arc<UsbBus>, UsbHub) {
 /// The smallest possible device to put behind the hub: a device descriptor and
 /// nothing else.
 ///
-/// Written here rather than borrowing [`crate::dev::usb::hid`]'s mouse, because
+/// Written here rather than borrowing [`crate::hid`]'s mouse, because
 /// a hub's tests must not need another *device* feature to be enabled — the
 /// whole claim is that the hub does not know or care what is behind it, and a
 /// test that only compiles with a mouse in the build says the opposite.
@@ -105,7 +105,7 @@ impl Function for Plain {
 }
 
 /// One of those, wrapped in the standard control pipe, ready to be attached.
-fn plain(vendor: u16, speed: Speed) -> Arc<crate::bus::usb::Peripheral> {
+fn plain(vendor: u16, speed: Speed) -> Arc<rsemu_bus::usb::Peripheral> {
     let device = DeviceDescriptor {
         vendor,
         max_packet0: speed.max_control_packet() as u8,
@@ -114,14 +114,14 @@ fn plain(vendor: u16, speed: Speed) -> Arc<crate::bus::usb::Peripheral> {
     let mut descriptors = Descriptors::new().with_device(&device);
     descriptors.add_configuration(&ConfigurationDescriptor::default(), &[]);
     let function = Arc::new(Plain { descriptors, speed });
-    Arc::new(crate::bus::usb::Peripheral::new(
+    Arc::new(rsemu_bus::usb::Peripheral::new(
         function as Arc<dyn Function>,
     ))
 }
 
 /// A high-speed device behind a high-speed hub: the configuration that needs no
 /// transaction translator.
-fn matched() -> (Arc<UsbBus>, UsbHub, Arc<crate::bus::usb::Peripheral>) {
+fn matched() -> (Arc<UsbBus>, UsbHub, Arc<rsemu_bus::usb::Peripheral>) {
     let device = plain(0xdead, Speed::High);
     let (root, hub) = tree(Speed::High, Arc::clone(&device) as Arc<dyn UsbDevice>);
     (root, hub, device)
@@ -240,7 +240,7 @@ fn a_high_speed_hub_declares_a_single_transaction_translator_and_a_full_speed_on
         let device = get(
             &root,
             DeviceAddress::DEFAULT,
-            crate::bus::usb::host::get_descriptor(1, 0, 18),
+            rsemu_bus::usb::host::get_descriptor(1, 0, 18),
         )
         .expect("the device descriptor");
         assert_eq!(
@@ -254,7 +254,7 @@ fn a_high_speed_hub_declares_a_single_transaction_translator_and_a_full_speed_on
         let config = get(
             &root,
             DeviceAddress::DEFAULT,
-            crate::bus::usb::host::get_descriptor(2, 0, 64),
+            rsemu_bus::usb::host::get_descriptor(2, 0, 64),
         )
         .expect("the configuration");
         assert_eq!(
@@ -361,7 +361,7 @@ fn a_device_behind_the_hub_answers_a_control_transfer_addressed_to_it() {
     let descriptor = get(
         &root,
         DEVICE_ADDRESS,
-        crate::bus::usb::host::get_descriptor(1, 0, 18),
+        rsemu_bus::usb::host::get_descriptor(1, 0, 18),
     )
     .expect("the device descriptor came back through the hub");
     assert_eq!(descriptor.len(), 18);
@@ -375,7 +375,7 @@ fn a_device_behind_the_hub_answers_a_control_transfer_addressed_to_it() {
     let hub_descriptor = get(
         &root,
         HUB_ADDRESS,
-        crate::bus::usb::host::get_descriptor(1, 0, 18),
+        rsemu_bus::usb::host::get_descriptor(1, 0, 18),
     )
     .expect("the hub");
     assert_eq!(hub_descriptor[4], CLASS_HUB);
@@ -562,7 +562,7 @@ fn a_full_speed_device_behind_a_full_speed_hub_enumerates_completely() {
     let descriptor = get(
         &root,
         DEVICE_ADDRESS,
-        crate::bus::usb::host::get_descriptor(1, 0, 18),
+        rsemu_bus::usb::host::get_descriptor(1, 0, 18),
     )
     .expect("through the full-speed hub");
     assert_eq!(u16::from_le_bytes([descriptor[8], descriptor[9]]), 0x1234);
@@ -791,7 +791,7 @@ fn a_hub_may_be_nested_to_the_depth_the_specification_allows() {
     let descriptor = get(
         &root,
         DEVICE_ADDRESS,
-        crate::bus::usb::host::get_descriptor(1, 0, 18),
+        rsemu_bus::usb::host::get_descriptor(1, 0, 18),
     )
     .expect("a device at the deepest tier the specification allows is reachable");
     assert_eq!(u16::from_le_bytes([descriptor[8], descriptor[9]]), 0xcafe);
@@ -847,7 +847,7 @@ fn a_hub_lands_on_the_bus_the_machine_description_names() {
     // found by *name* in that build's table — which is the whole reason a
     // machine file can put a disk behind a hub without either object naming the
     // other.
-    let hosts = Arc::new(crate::core::HostObjects::new());
+    let hosts = Arc::new(rsemu_core::HostObjects::new());
     let props = Props::new()
         .with_hosts(Arc::clone(&hosts))
         .with("bus", "usb0")

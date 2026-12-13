@@ -4,7 +4,7 @@
 //!
 //! Everything that makes a USB host controller a host controller — the queue
 //! head and transfer descriptor formats, the DMA walk, the packet loop, the
-//! interrupt logic, the port state machine — is [`crate::dev::usb::ehci::Hcd`],
+//! interrupt logic, the port state machine — is [`crate::ehci::Hcd`],
 //! because all of that is EHCI's and this block *is* an EHCI. What is the
 //! vendor's, and therefore what is here, is:
 //!
@@ -44,7 +44,7 @@
 //!
 //! `USBMODE.CM` selects **idle**, **device** or **host**, and it is write-once
 //! after a reset on the real part. Host mode is complete — it is
-//! [`crate::dev::usb::ehci`]. Device mode means the *guest* is the peripheral,
+//! [`crate::ehci`]. Device mode means the *guest* is the peripheral,
 //! and what is modelled of it is exactly this much:
 //!
 //! * the role select itself, so firmware that writes `USBMODE` before
@@ -163,17 +163,17 @@ use alloc::string::{String, ToString};
 use alloc::sync::Arc;
 
 use super::ehci::{Extra, Hcd, PORT_RESET, Params, narrow_read, word_write};
-use crate::bus::usb::{MAX_PORTS, UsbBus, buses};
-use crate::core::device::{Device, DeviceClass, PropertySpec, RealizeCtx, ResetKind};
-use crate::core::error::{BusError, Error, Result};
-use crate::core::props::{Props, ValueKind};
-use crate::core::sched::LazyHandle;
-use crate::core::space::{AccessConstraints, MemAttrs, MemOps, MemResult, Region, RegionRef};
-use crate::core::state::{ChunkReader, ChunkWriter, Sink, Source};
-use crate::core::sync::{LockRank, Mutex};
-use crate::core::value::Width;
-use crate::core::wire::WireSource;
-use crate::machine::realize::{BindCtx, Instance};
+use rsemu_bus::usb::{MAX_PORTS, UsbBus, buses};
+use rsemu_core::device::{Device, DeviceClass, PropertySpec, RealizeCtx, ResetKind};
+use rsemu_core::error::{BusError, Error, Result};
+use rsemu_core::machine::realize::{BindCtx, Instance};
+use rsemu_core::props::{Props, ValueKind};
+use rsemu_core::sched::LazyHandle;
+use rsemu_core::space::{AccessConstraints, MemAttrs, MemOps, MemResult, Region, RegionRef};
+use rsemu_core::state::{ChunkReader, ChunkWriter, Sink, Source};
+use rsemu_core::sync::{LockRank, Mutex};
+use rsemu_core::value::Width;
+use rsemu_core::wire::WireSource;
 
 /// The class name a machine description writes.
 const CLASS_NAME: &str = "usb.chipidea";
@@ -659,7 +659,7 @@ pub static CHIPIDEA_CLASS: DeviceClass = DeviceClass {
 /// # Errors
 ///
 /// [`Error::Config`] if something already claimed the name.
-pub fn register(registry: &mut crate::core::Registry) -> Result<()> {
+pub fn register(registry: &mut rsemu_core::Registry) -> Result<()> {
     registry.add(&CHIPIDEA_CLASS)
 }
 
@@ -668,14 +668,14 @@ pub fn register(registry: &mut crate::core::Registry) -> Result<()> {
 /// # Errors
 ///
 /// [`Error::Config`] if the class is already bound.
-pub fn bind(bindings: &mut crate::machine::Bindings) -> Result<()> {
+pub fn bind(bindings: &mut rsemu_core::machine::Bindings) -> Result<()> {
     bindings.bind(CLASS_NAME, |props| Ok(Arc::new(ChipIdea::new(props)?)))
 }
 
 /// What the validator should know about `usb.chipidea`.
 #[must_use]
-pub fn schema() -> crate::machine::validate::ClassSchema {
-    use crate::machine::validate::{ClassSchema, PortDir, PropSchema};
+pub fn schema() -> rsemu_core::machine::validate::ClassSchema {
+    use rsemu_core::machine::validate::{ClassSchema, PortDir, PropSchema};
     ClassSchema::new(CLASS_NAME)
         .prop(PropSchema::new("bus", ValueKind::Str).required())
         .prop(PropSchema::new("ports", ValueKind::Uint).range(1, MAX_PORTS as u64))

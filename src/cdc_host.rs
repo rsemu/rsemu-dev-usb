@@ -76,15 +76,15 @@ use alloc::string::ToString;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use crate::bus::usb::{DeviceAddress, SetupPacket, Status, UsbBus, buses};
-use crate::core::device::{Device, DeviceClass, PropertySpec, RealizeCtx, ResetKind};
-use crate::core::error::{Error, Result};
-use crate::core::props::{Props, ValueKind};
-use crate::core::sched::LazyHandle;
-use crate::core::state::{ChunkReader, ChunkWriter, Sink, Source};
-use crate::core::sync::{AtomicU64, LockRank, Mutex, Ordering};
-use crate::host::chardev::{CharDevice, ports};
-use crate::machine::Instance;
+use rsemu_bus::usb::{DeviceAddress, SetupPacket, Status, UsbBus, buses};
+use rsemu_core::device::{Device, DeviceClass, PropertySpec, RealizeCtx, ResetKind};
+use rsemu_core::error::{Error, Result};
+use rsemu_core::host::chardev::{CharDevice, ports};
+use rsemu_core::machine::Instance;
+use rsemu_core::props::{Props, ValueKind};
+use rsemu_core::sched::LazyHandle;
+use rsemu_core::state::{ChunkReader, ChunkWriter, Sink, Source};
+use rsemu_core::sync::{AtomicU64, LockRank, Mutex, Ordering};
 
 const CLASS_NAME: &str = "usb.cdc-host";
 const STATE_VERSION: u32 = 1;
@@ -173,7 +173,7 @@ enum Stage {
 }
 
 /// A control transfer in flight. Its own state machine rather than
-/// [`bus::usb::host::ControlTransfer`](crate::bus::usb::host::ControlTransfer)
+/// [`bus::usb::host::ControlTransfer`](rsemu_bus::usb::host::ControlTransfer)
 /// for one reason: this one is in a snapshot, stage and all.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Transfer {
@@ -853,7 +853,7 @@ pub static CLASS: DeviceClass = DeviceClass {
 /// # Errors
 ///
 /// If something already claimed the name.
-pub fn register(registry: &mut crate::core::Registry) -> Result<()> {
+pub fn register(registry: &mut rsemu_core::Registry) -> Result<()> {
     registry.add(&CLASS)
 }
 
@@ -862,14 +862,14 @@ pub fn register(registry: &mut crate::core::Registry) -> Result<()> {
 /// # Errors
 ///
 /// If the class is already bound.
-pub fn bind(bindings: &mut crate::machine::Bindings) -> Result<()> {
+pub fn bind(bindings: &mut rsemu_core::machine::Bindings) -> Result<()> {
     bindings.bind(CLASS_NAME, |props| Ok(Arc::new(CdcHost::new(props)?)))
 }
 
 /// What the validator should know about `usb.cdc-host`.
 #[must_use]
-pub fn schema() -> crate::machine::validate::ClassSchema {
-    use crate::machine::validate::{ClassSchema, PropSchema};
+pub fn schema() -> rsemu_core::machine::validate::ClassSchema {
+    use rsemu_core::machine::validate::{ClassSchema, PropSchema};
     ClassSchema::new(CLASS_NAME)
         .prop(PropSchema::new("bus", ValueKind::Str).required())
         .prop(PropSchema::new("port", ValueKind::Uint).range(0, u64::from(u8::MAX - 1)))

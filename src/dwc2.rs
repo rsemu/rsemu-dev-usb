@@ -17,7 +17,7 @@
 //!
 //! There is no schedule in memory, no descriptor, and — in the STM32
 //! full-speed configurations — **no DMA at all**. The core never reads guest
-//! memory, so unlike [`crate::dev::usb::ehci`] it needs no `space =` in a
+//! memory, so unlike [`crate::ehci`] it needs no `space =` in a
 //! machine file: the bytes reach it because the *CPU* wrote them into a FIFO
 //! window. (The BCM2835's core has a bus master for the same packets, and
 //! [`dma`] is where it is; the H7's and the ESP32-S3's device halves have one
@@ -36,7 +36,7 @@
 //! ```
 //!
 //! That is a completely different shape of controller from an EHCI, and it is
-//! the reason this file exists: it is the test of whether [`crate::bus::usb`]
+//! the reason this file exists: it is the test of whether [`rsemu_bus::usb`]
 //! is genuinely controller-agnostic. **It needed no change.** The fabric's seam
 //! is a *transaction* — `SETUP`, `IN`, `OUT`, and a handshake back — and a host
 //! channel is nothing but a register-shaped way of asking for one, exactly as a
@@ -163,7 +163,7 @@
 //!   variant.
 //! * **Split transactions.** `HCSPLTn` stores and reads back and does nothing:
 //!   splits reach a low-speed device *through a hub*, and there is no hub device
-//!   in this tree ([`crate::bus::usb`] says so). A low-speed device plugged
+//!   in this tree ([`rsemu_bus::usb`] says so). A low-speed device plugged
 //!   straight into the root port needs no split and works.
 //! * **Isochronous.** A channel programmed with `EPTYP = 01b` is serviced once
 //!   per frame like an interrupt channel and its data moves; what is missing is
@@ -253,20 +253,20 @@ use alloc::vec::Vec;
 
 use ::core::fmt;
 
-use crate::bus::usb::{
+use rsemu_bus::usb::{
     Completion, DeviceAddress, HCD_RANK, SetupPacket, Speed, Status, TransferType, UsbBus,
     UsbDevice, buses,
 };
-use crate::core::device::{Device, DeviceClass, PropertySpec, RealizeCtx, ResetKind, SinkPin};
-use crate::core::error::{BusError, Error, Result};
-use crate::core::props::{Props, ValueKind};
-use crate::core::sched::{AccessKind, LazyHandle, LazyLink};
-use crate::core::space::{AccessConstraints, MemAttrs, MemOps, MemResult, Region, RegionRef};
-use crate::core::state::{ChunkReader, ChunkWriter, Sink, Source};
-use crate::core::sync::{AtomicBool, AtomicU32, AtomicU64, LockRank, Mutex, Ordering};
-use crate::core::value::Width;
-use crate::core::wire::{Level, WireId, WireSource};
-use crate::machine::realize::{BindCtx, Instance};
+use rsemu_core::device::{Device, DeviceClass, PropertySpec, RealizeCtx, ResetKind, SinkPin};
+use rsemu_core::error::{BusError, Error, Result};
+use rsemu_core::machine::realize::{BindCtx, Instance};
+use rsemu_core::props::{Props, ValueKind};
+use rsemu_core::sched::{AccessKind, LazyHandle, LazyLink};
+use rsemu_core::space::{AccessConstraints, MemAttrs, MemOps, MemResult, Region, RegionRef};
+use rsemu_core::state::{ChunkReader, ChunkWriter, Sink, Source};
+use rsemu_core::sync::{AtomicBool, AtomicU32, AtomicU64, LockRank, Mutex, Ordering};
+use rsemu_core::value::Width;
+use rsemu_core::wire::{Level, WireId, WireSource};
 
 /// The class name a machine description writes.
 const CLASS_NAME: &str = "usb.dwc2";
@@ -1579,7 +1579,7 @@ struct Job {
 }
 
 /// The three things a transaction can be, which is also the whole of
-/// [`crate::bus::usb::UsbDevice`].
+/// [`rsemu_bus::usb::UsbDevice`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum JobKind {
     Setup(SetupPacket),
@@ -1599,7 +1599,7 @@ impl Job {
 /// channels and the FIFO.
 ///
 /// The **engine**, kept separate from the machine object for the reason
-/// [`crate::dev::usb::ehci::Hcd`] is: a variant with a different register
+/// [`crate::ehci::Hcd`] is: a variant with a different register
 /// placement, or an embedder driving one directly, wants this and not a
 /// `Device`.
 pub struct Dwc2 {
@@ -2330,7 +2330,7 @@ impl Dwc2 {
     /// (On real hardware a *high-speed-capable* device would fall back to full
     /// speed, because it starts at full speed and only chirps its way up during
     /// the reset. A device model in this tree declares one fixed speed
-    /// ([`crate::bus::usb::UsbDevice::speed`]), so a `Speed::High` model here is
+    /// ([`rsemu_bus::usb::UsbDevice::speed`]), so a `Speed::High` model here is
     /// a device that signals high speed and nothing else.)
     pub fn finish_reset(&self) {
         self.bus.reset_port(ROOT_PORT);
@@ -3249,7 +3249,7 @@ impl Dwc2 {
     ///
     /// The role select goes back with it. `GUSBCFG` is a core register and a
     /// core reset resets the core; the same reading settled the equivalent
-    /// question for [`crate::dev::usb::chipidea`], and here it costs nothing
+    /// question for [`crate::chipidea`], and here it costs nothing
     /// because a dwc2 with no `FDMOD` is a host anyway.
     ///
     /// On [`Variant::L4`] a handful of bits survive, because RM0351 §47.15.5
@@ -4100,7 +4100,7 @@ static DWC2_PROPERTIES: &[PropertySpec] = &[
 /// # Errors
 ///
 /// [`Error::Config`] if something already claimed the name.
-pub fn register(registry: &mut crate::core::Registry) -> Result<()> {
+pub fn register(registry: &mut rsemu_core::Registry) -> Result<()> {
     registry.add(&DWC2_CLASS)
 }
 
@@ -4109,7 +4109,7 @@ pub fn register(registry: &mut crate::core::Registry) -> Result<()> {
 /// # Errors
 ///
 /// [`Error::Config`] if the class is already bound.
-pub fn bind(bindings: &mut crate::machine::Bindings) -> Result<()> {
+pub fn bind(bindings: &mut rsemu_core::machine::Bindings) -> Result<()> {
     bindings.bind(CLASS_NAME, |props| {
         Ok(Arc::new(Dwc2Controller::new(props)?))
     })
@@ -4131,7 +4131,7 @@ pub fn bind(bindings: &mut crate::machine::Bindings) -> Result<()> {
 /// # Errors
 ///
 /// [`Error::State`] if a step is already registered for this class.
-pub fn migrations(migrations: &mut crate::core::state::Migrations) -> Result<()> {
+pub fn migrations(migrations: &mut rsemu_core::state::Migrations) -> Result<()> {
     migrations.register(CLASS_NAME, 3, |r, out| {
         let body = r.take(r.remaining())?;
         out.extend_from_slice(body);
@@ -4173,8 +4173,8 @@ pub fn migrations(migrations: &mut crate::core::state::Migrations) -> Result<()>
 
 /// What the validator should know about `usb.dwc2`.
 #[must_use]
-pub fn schema() -> crate::machine::validate::ClassSchema {
-    use crate::machine::validate::{ClassSchema, PortDir, PropSchema};
+pub fn schema() -> rsemu_core::machine::validate::ClassSchema {
+    use rsemu_core::machine::validate::{ClassSchema, PortDir, PropSchema};
     ClassSchema::new(CLASS_NAME)
         .prop(PropSchema::new("bus", ValueKind::Str).required())
         .prop(PropSchema::new("channels", ValueKind::Uint).range(1, MAX_CHANNELS as u64))

@@ -3,9 +3,9 @@
 //! # What an xHCI controller actually is
 //!
 //! Almost none of xHCI is the register block either — but where
-//! [`ehci`](crate::dev::usb::ehci) hands the controller two *linked lists*, xHCI
+//! [`ehci`](crate::ehci) hands the controller two *linked lists*, xHCI
 //! hands it **rings**, and the shape is much closer to
-//! [`nvme`](crate::dev::nvme) and [`ahci`](crate::dev::ahci) than to any earlier
+//! [`nvme`](https://github.com/rsemu/rsemu-dev-storage/blob/master/src/nvme/mod.rs) and [`ahci`](https://github.com/rsemu/rsemu-dev-storage/blob/master/src/ahci/mod.rs) than to any earlier
 //! USB controller. A driver builds:
 //!
 //! ```text
@@ -57,7 +57,7 @@
 //! not recursive.** A guest may point a Normal TRB's data buffer straight at the
 //! doorbell array — four bytes of disk data are a doorbell write — and the
 //! `busy` flag turns that into "record the work and return", exactly as
-//! [`crate::dev::nvme`] does for a PRP entry aimed at `SQyTDBL`. The outermost
+//! [`rsemu_dev_storage::nvme`](https://github.com/rsemu/rsemu-dev-storage/blob/master/src/nvme/mod.rs) does for a PRP entry aimed at `SQyTDBL`. The outermost
 //! `run()` picks the work up.
 //!
 //! # Time
@@ -66,7 +66,7 @@
 //! (`ROADMAP.md` §4.2) that holds its own tick and publishes the tick its next
 //! microframe falls on. A microframe is 125 µs, which is exactly 7500 ticks of
 //! the 60 MHz a USB 2.0 PHY runs at — no float, no residue, and the same
-//! argument [`crate::dev::usb::ehci`] makes.
+//! argument [`crate::ehci`] makes.
 //!
 //! What actually happens on a microframe is small, because a doorbell does its
 //! work inside the write that rang it (as NVMe does): `MFINDEX` advances
@@ -118,7 +118,7 @@
 //!   (§7.2), `USB ` major 2 minor 0, covering every port. Low, full and high
 //!   speed are all reachable — unlike EHCI, an xHCI root hub drives them
 //!   itself, so nothing is handed to a companion and nothing vanishes.
-//!   SuperSpeed is *not* modelled, because [`crate::bus::usb`] has no
+//!   SuperSpeed is *not* modelled, because [`rsemu_bus::usb`] has no
 //!   SuperSpeed and saying otherwise would be a lie a driver could catch.
 //! * **One interrupter.** `HCSPARAMS1.MaxIntrs` = 1, wired to one pin. MSI/MSI-X
 //!   belong to a PCI function and this controller is bus-agnostic.
@@ -170,21 +170,21 @@ use alloc::sync::{Arc, Weak};
 
 use ::core::fmt;
 
-use crate::bus::usb::{
+use rsemu_bus::usb::{
     Completion, DeviceAddress, HCD_RANK, MAX_PORTS, SetupPacket, Speed, Status, UsbBus, buses, host,
 };
-use crate::core::device::{Device, DeviceClass, PropertySpec, RealizeCtx, ResetKind};
-use crate::core::error::{BusError, Error, Result};
-use crate::core::props::{Props, ValueKind};
-use crate::core::sched::{AccessKind, LazyHandle};
-use crate::core::space::{
+use rsemu_core::device::{Device, DeviceClass, PropertySpec, RealizeCtx, ResetKind};
+use rsemu_core::error::{BusError, Error, Result};
+use rsemu_core::machine::realize::{BindCtx, Instance};
+use rsemu_core::props::{Props, ValueKind};
+use rsemu_core::sched::{AccessKind, LazyHandle};
+use rsemu_core::space::{
     AccessConstraints, AddressSpace, MemAttrs, MemOps, MemResult, Region, RegionRef, RequesterId,
 };
-use crate::core::state::{ChunkReader, ChunkWriter, Sink, Source};
-use crate::core::sync::{AtomicBool, AtomicU32, AtomicU64, LockRank, Mutex, Ordering};
-use crate::core::value::Width;
-use crate::core::wire::{Level, WireSource};
-use crate::machine::realize::{BindCtx, Instance};
+use rsemu_core::state::{ChunkReader, ChunkWriter, Sink, Source};
+use rsemu_core::sync::{AtomicBool, AtomicU32, AtomicU64, LockRank, Mutex, Ordering};
+use rsemu_core::value::Width;
+use rsemu_core::wire::{Level, WireSource};
 
 /// The class name a machine description writes.
 const CLASS_NAME: &str = "usb.xhci";
@@ -841,7 +841,7 @@ impl Regs {
 /// An xHCI host controller: the register file, the rings and the contexts.
 ///
 /// The **engine**, separate from the register map for the same reason
-/// [`crate::dev::usb::ehci::Hcd`] is: an SoC or a PCI function that wants this
+/// [`crate::ehci::Hcd`] is: an SoC or a PCI function that wants this
 /// controller at different offsets wraps it rather than forking it.
 pub struct Xhci {
     bus: Arc<UsbBus>,
@@ -2323,7 +2323,7 @@ impl Xhci {
 
     /// Drive a `SET_ADDRESS` through the fabric, a transaction at a time.
     ///
-    /// [`host::ControlTransfer`] is the host-side composer [`crate::bus::usb`]
+    /// [`host::ControlTransfer`] is the host-side composer [`rsemu_bus::usb`]
     /// already has; the budget is what stops a device that only ever `NAK`s.
     fn set_address(&self, address: DeviceAddress) -> bool {
         let mut transfer = host::ControlTransfer::host_to_device(host::set_address(address), &[]);
@@ -2855,7 +2855,7 @@ impl Xhci {
         let packet = SetupPacket::decode(&raw);
         // §4.6.5: the xHC shall never forward a `SET_ADDRESS` from a transfer
         // ring to a device — addressing is the Address Device Command's job.
-        if packet.request_type == 0 && packet.request == crate::bus::usb::request::SET_ADDRESS {
+        if packet.request_type == 0 && packet.request == rsemu_bus::usb::request::SET_ADDRESS {
             return Outcome::failed(code::TRB_ERROR);
         }
         match self.bus.setup(address, endpoint, packet) {
@@ -3600,7 +3600,7 @@ static XHCI_PROPERTIES: &[PropertySpec] = &[
 /// # Errors
 ///
 /// [`Error::Config`] if something already claimed the name.
-pub fn register(registry: &mut crate::core::Registry) -> Result<()> {
+pub fn register(registry: &mut rsemu_core::Registry) -> Result<()> {
     registry.add(&XHCI_CLASS)
 }
 
@@ -3609,7 +3609,7 @@ pub fn register(registry: &mut crate::core::Registry) -> Result<()> {
 /// # Errors
 ///
 /// [`Error::Config`] if the class is already bound.
-pub fn bind(bindings: &mut crate::machine::Bindings) -> Result<()> {
+pub fn bind(bindings: &mut rsemu_core::machine::Bindings) -> Result<()> {
     bindings.bind(CLASS_NAME, |props| {
         Ok(Arc::new(XhciController::new(props)?))
     })
@@ -3617,8 +3617,8 @@ pub fn bind(bindings: &mut crate::machine::Bindings) -> Result<()> {
 
 /// What the validator should know about `usb.xhci`.
 #[must_use]
-pub fn schema() -> crate::machine::validate::ClassSchema {
-    use crate::machine::validate::{ClassSchema, PortDir, PropSchema};
+pub fn schema() -> rsemu_core::machine::validate::ClassSchema {
+    use rsemu_core::machine::validate::{ClassSchema, PortDir, PropSchema};
     ClassSchema::new(CLASS_NAME)
         .prop(PropSchema::new("bus", ValueKind::Str).required())
         .prop(PropSchema::new("ports", ValueKind::Uint).range(1, MAX_PORTS as u64))

@@ -71,9 +71,9 @@ use super::{
     DPID_DATA1, DPID_SETUP, Dwc2, HCINT_ACK, HCINT_BBERR, HCINT_NAK, HCINT_STALL, HCINT_TXERR,
     HCINT_XFRC, Job, JobKind, next_dpid,
 };
-use crate::bus::usb::{Completion, SetupPacket, Status, TransferType};
-use crate::core::space::{AddressSpace, MemAttrs, RequesterId};
-use crate::core::sync::{AtomicU32, LockRank, Mutex, Ordering};
+use rsemu_bus::usb::{Completion, SetupPacket, Status, TransferType};
+use rsemu_core::space::{AddressSpace, MemAttrs, RequesterId};
+use rsemu_core::sync::{AtomicU32, LockRank, Mutex, Ordering};
 
 #[cfg(doc)]
 use super::Variant;

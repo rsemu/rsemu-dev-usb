@@ -1,5 +1,5 @@
 use super::*;
-use crate::bus::usb::{DeviceAddress, Status, UsbBus, request};
+use rsemu_bus::usb::{DeviceAddress, Status, UsbBus, request};
 
 /// A mouse on a one-port bus, with the port already enabled — which is
 /// what a controller does after a successful reset, and what these tests

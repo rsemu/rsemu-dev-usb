@@ -46,9 +46,9 @@
 
 mod common;
 
-use crate::common::machine::{Machine, catalog};
 use rsemu_bus::usb::{DeviceAddress, Speed, buses};
 use rsemu_core::clock::GlobalTime;
+use rsemu_core::machine::Machine;
 use rsemu_core::space::MemAttrs;
 use rsemu_core::value::Width;
 use rsemu_dev_usb::hid::HidMouse;
@@ -443,7 +443,8 @@ machine "usb-dwc2-test" {
 /// high-speed PHY, and a device that signals faster than the pins can is a
 /// device this port refuses to enable — which the unit tests assert separately.
 fn boot(bus_name: &str) -> (Machine, HidMouse) {
-    let mut options = catalog::build_options().expect("the catalog agrees with itself");
+    let catalog = common::catalog();
+    let mut options = catalog.build_options();
     options.realize.media.insert("firmware", firmware());
     options
         .resolve
@@ -454,8 +455,7 @@ fn boot(bus_name: &str) -> (Machine, HidMouse) {
     let mouse = HidMouse::new_detached_at_speed(0x1234, 0x5678, Speed::Full);
     bus.attach(0, mouse.device()).expect("an empty port");
 
-    let registry = catalog::registry().expect("a registry");
-    let machine = crate::common::machine::build("usb-dwc2-test", BOARD, &registry, &options)
+    let machine = rsemu_core::machine::build("usb-dwc2-test", BOARD, catalog.registry(), &options)
         .expect("it realizes");
     (machine, mouse)
 }

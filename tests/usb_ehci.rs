@@ -46,9 +46,9 @@
 
 mod common;
 
-use crate::common::machine::{Machine, catalog};
 use rsemu_bus::usb::{DeviceAddress, buses};
 use rsemu_core::clock::GlobalTime;
+use rsemu_core::machine::Machine;
 use rsemu_core::space::MemAttrs;
 use rsemu_core::value::Width;
 use rsemu_dev_usb::hid::HidMouse;
@@ -591,7 +591,8 @@ machine "usb-ehci-test" {
 /// so the bus is opened in this build's host objects before the controller is
 /// constructed and the name need not be unique across the test binary.
 fn boot(bus_name: &str) -> (Machine, HidMouse) {
-    let mut options = catalog::build_options().expect("the catalog agrees with itself");
+    let catalog = common::catalog();
+    let mut options = catalog.build_options();
     options.realize.media.insert("firmware", firmware());
     options
         .resolve
@@ -604,8 +605,7 @@ fn boot(bus_name: &str) -> (Machine, HidMouse) {
     let mouse = HidMouse::new_detached(0x1234, 0x5678);
     bus.attach(0, mouse.device()).expect("an empty port");
 
-    let registry = catalog::registry().expect("a registry");
-    let machine = crate::common::machine::build("usb-ehci-test", BOARD, &registry, &options)
+    let machine = rsemu_core::machine::build("usb-ehci-test", BOARD, catalog.registry(), &options)
         .expect("it realizes");
     (machine, mouse)
 }
