@@ -144,7 +144,7 @@ pub mod machines;
 ///
 /// If another family already claimed one of the classes or migration steps.
 pub fn register(c: &mut crate::machine::Catalog) -> crate::core::Result<()> {
-    c.family("dev-usb", |c| {
+    c.versioned_family("dev-usb", crate::VERSION, |c| {
         c.add_classes(register_classes, bind, schemas())?;
         #[cfg(feature = "dev-usb-dwc2")]
         dwc2::migrations(c.migrations_mut())?;
