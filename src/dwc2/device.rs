@@ -296,6 +296,16 @@ const DCFG_DAD_MASK: u32 = 0x7f;
 const DCFG_WRITABLE: u32 =
     DCFG_DSPD_MASK | (1 << 2) | (DCFG_DAD_MASK << DCFG_DAD_SHIFT) | (0x3 << 11);
 
+/// U5 OTG_HS also stores PERSCHIVL and ERRATIM (§73.14.38). Bit 21
+/// is reserved and reads one.
+fn dcfg_mask(core: &Dwc2) -> u32 {
+    if core.variant() == Variant::U5Hs {
+        DCFG_WRITABLE | (3 << 24) | (1 << 15)
+    } else {
+        DCFG_WRITABLE
+    }
+}
+
 // -- DCTL -------------------------------------------------------------------
 
 /// Remote wakeup signalling.
@@ -625,8 +635,11 @@ impl DeviceState {
                 *slot = 0x0200_0000 | (0x0200 * (x as u32 + 1));
             }
         }
-        if variant == Variant::H7 {
-            // RM0433 §57.14.20: the same rule for eight FIFOs, "Block 1:
+        if variant == Variant::U5Hs {
+            dev.dcfg = 0x0220_0000; // RM0456 §73.14.38
+        }
+        if matches!(variant, Variant::H7 | Variant::U5Hs) {
+            // RM0433 §57.14.20 and RM0456 §73.14.22: the same rule for eight FIFOs, "Block 1:
             // 0x0200 0400" to "Block 8: 0x0200 1200".
             for (x, slot) in dev.dieptxf.iter_mut().enumerate().take(9).skip(1) {
                 *slot = 0x0200_0000 | (0x0200 * (x as u32 + 1));
@@ -901,6 +914,7 @@ pub(super) fn read(core: &Dwc2, state: &State, offset: u64) -> u32 {
     }
 
     match offset {
+        DCFG if core.variant() == Variant::U5Hs => (dev.dcfg & dcfg_mask(core)) | (1 << 21),
         DCFG => dev.dcfg & DCFG_WRITABLE,
         DCTL => dev.dctl & (DCTL_WRITABLE | DCTL_GINSTS | DCTL_GONSTS),
         DSTS => {
@@ -949,7 +963,7 @@ pub(super) fn write(core: &Dwc2, state: &mut State, offset: u64, value: u32) -> 
     let dev = &mut state.dev;
     match offset {
         DCFG => {
-            dev.dcfg = value & DCFG_WRITABLE;
+            dev.dcfg = value & dcfg_mask(core);
             if !dev.status_due {
                 dev.latch_address();
             }
@@ -1252,7 +1266,13 @@ fn enumerated_speed(core: &Dwc2, dev: &DeviceState) -> u32 {
     match speed_of(core, dev) {
         Speed::High => DSPD_HIGH,
         Speed::Low => DSPD_LOW,
-        Speed::Full if core.params().max_speed == Speed::High => DSPD_FULL_HS_PHY,
+        // The U5 HS transceiver can be on a full-speed wire. Encoding 3
+        // is reserved on that core (RM0456 §73.14.40).
+        Speed::Full
+            if core.variant() == Variant::U5Hs || core.params().max_speed == Speed::High =>
+        {
+            DSPD_FULL_HS_PHY
+        }
         Speed::Full => DSPD_FULL_FS_PHY,
     }
 }

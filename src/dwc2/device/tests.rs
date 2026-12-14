@@ -1537,6 +1537,10 @@ fn an_l4_core_reset_keeps_what_rm0351_says_it_keeps() {
 fn an_l4_answers_a_get_descriptor_after_sts_bring_up_sequence() {
     let g = l4();
     g.bring_up_l4();
+    get_descriptor(&g);
+}
+
+fn get_descriptor(g: &Fixture) {
     g.plug_in();
     g.arm_ep0_out();
 
@@ -2308,7 +2312,11 @@ fn an_h7_snapshot_round_trips_its_own_registers() {
 
 /// A U585's OTG_FS as a board builds it: `variant = "u5"` and nothing else.
 fn u5() -> Fixture {
-    let controller = Dwc2Controller::new(&Props::new().with("bus", "usb").with("variant", "u5"))
+    u5_variant("u5")
+}
+
+fn u5_variant(name: &str) -> Fixture {
+    let controller = Dwc2Controller::new(&Props::new().with("bus", "usb").with("variant", name))
         .expect("a u5 core");
     let bus = Arc::clone(controller.core().bus());
     let region = controller.region("").expect("the register block");
@@ -2411,6 +2419,107 @@ fn a_u5_snapshot_round_trips_its_glpmcfg() {
     restore(&restored, &bytes);
     assert_eq!(snapshot(&restored), bytes, "the state hash");
     assert_eq!(restored.read(GLPMCFG), 0x1000_0001);
+}
+
+// ---------------------------------------------------------------------------
+// The STM32U5G9 OTG_HS core (RM0456 Rev 7 §73)
+// ---------------------------------------------------------------------------
+
+const VBVALOVEN: u32 = 1 << 24;
+const VBVALOVAL: u32 = 1 << 23;
+
+#[test]
+fn u5hs_connects_with_the_embedded_phy_and_serves_a_descriptor() {
+    let g = u5_variant("u5hs");
+    let params = g.controller.core().params();
+    assert_eq!(
+        (params.channels, params.endpoints, params.fifo_words),
+        (16, 9, 1024)
+    );
+    assert_eq!(g.read(CID), 0x5000);
+    assert_eq!(g.read(0x40), 0x4f54_310a);
+    assert_eq!(g.read(GUSBCFG), 0x1400);
+    assert_eq!(g.read(GRXFSIZ), 1024);
+    assert_eq!(g.read(DCFG), 0x0220_0000);
+    assert_eq!(g.read(DCTL), DCTL_SDIS);
+
+    // The OTG_HS bring-up from rsemu/rsemu#270. Neither PHYSEL nor
+    // PWRDWN is part of this interface.
+    g.write(GUSBCFG, g.read(GUSBCFG) & !(1 << 22));
+    g.write(GRSTCTL, RSTCTL_CSRST);
+    assert_eq!(g.read(GRSTCTL), RSTCTL_AHBIDL);
+    g.write(GUSBCFG, g.read(GUSBCFG) | USBCFG_FDMOD);
+    g.write(DCTL, DCTL_SDIS);
+    g.write(GCCFG, g.read(GCCFG) & !(1 << 21));
+    g.write(GCCFG, g.read(GCCFG) | VBVALOVEN);
+    assert_eq!(g.read(GOTGCTL) & OTGCTL_BSVLD, 0);
+    g.write(GCCFG, g.read(GCCFG) | VBVALOVAL);
+    assert_eq!(g.read(GCCFG), VBVALOVEN | VBVALOVAL);
+    assert_ne!(g.read(GOTGCTL) & OTGCTL_BSVLD, 0);
+    assert_ne!(g.read(GINTSTS) & (1 << 30), 0);
+    assert!(!g.bus.connected(ROOT_PORT));
+    g.write(DCTL, 0);
+    assert!(g.bus.connected(ROOT_PORT));
+    get_descriptor(&g);
+    assert_eq!((g.read(DSTS) >> 1) & 3, DSPD_FULL_HS_PHY);
+    g.write(DCTL, DCTL_SDIS);
+    assert!(!g.bus.connected(ROOT_PORT));
+}
+
+#[test]
+fn u5hs_phy_needs_both_enable_and_clock_even_with_a_session_override() {
+    let g = u5_variant("u5hs");
+    let id = WireId::new(1);
+    let enable = g.controller.sink("phy-enable", &[id]).unwrap();
+    let clock = g.controller.sink("phy-clock", &[id]).unwrap();
+    g.write(GUSBCFG, USBCFG_FDMOD);
+    g.write(GCCFG, VBVALOVEN | VBVALOVAL | (1 << 16));
+    g.write(DCTL, 0);
+    assert!(!g.bus.connected(ROOT_PORT));
+    enable.sink.set_level(id, 0, Level::High);
+    assert!(!g.bus.connected(ROOT_PORT));
+    clock.sink.set_level(id, 0, Level::High);
+    assert!(g.bus.connected(ROOT_PORT));
+    enable.sink.set_level(id, 0, Level::Low);
+    assert!(!g.bus.connected(ROOT_PORT));
+    enable.sink.set_level(id, 0, Level::High);
+    assert!(g.bus.connected(ROOT_PORT));
+    clock.sink.set_level(id, 0, Level::Low);
+    assert!(!g.bus.connected(ROOT_PORT));
+    assert_eq!(g.read(CID), 0x5000, "the bus interface still has its clock");
+}
+
+#[test]
+fn u5hs_overrides_the_sensed_vbus_and_restores_the_session() {
+    let g = u5_variant("u5hs");
+    g.write(GUSBCFG, USBCFG_FDMOD);
+    g.write(DCTL, 0);
+    g.write(GCCFG, VBVALOVAL | (1 << 16));
+    assert!(!g.bus.connected(ROOT_PORT));
+    g.write(GCCFG, 1 << 21);
+    assert_ne!(g.read(GCCFG) & (1 << 3), 0);
+    assert!(g.bus.connected(ROOT_PORT));
+    g.write(GCCFG, (1 << 21) | VBVALOVEN);
+    assert_eq!(g.read(GOTGCTL) & OTGCTL_BSVLD, 0);
+    assert_ne!(g.read(0x04) & (1 << 2), 0, "SEDET");
+    assert!(!g.bus.connected(ROOT_PORT));
+    g.write(GCCFG, 1 << 21);
+    g.controller.core().set_vbus(false);
+    assert_eq!(g.read(GCCFG) & (1 << 3), 0);
+    assert!(!g.bus.connected(ROOT_PORT));
+    g.write(GCCFG, VBVALOVEN | VBVALOVAL);
+    assert!(g.bus.connected(ROOT_PORT));
+    g.write(GOTGCTL, OTGCTL_BVALOEN);
+    assert!(!g.bus.connected(ROOT_PORT));
+    g.write(GOTGCTL, 0);
+    g.write(GLPMCFG, 1);
+    let bytes = snapshot(&g);
+    let restored = u5_variant("u5hs");
+    restore(&restored, &bytes);
+    assert_eq!(snapshot(&restored), bytes);
+    assert!(restored.bus.connected(ROOT_PORT));
+    restored.write(GCCFG, 0);
+    assert!(!restored.bus.connected(ROOT_PORT));
 }
 
 // ---------------------------------------------------------------------------

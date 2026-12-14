@@ -191,6 +191,8 @@
 //! §57** describes it: the L4's behaviour plus what [`Variant::H7`] lists.
 //! `variant = "u5"` is the STM32U575/U585's OTG_FS as **RM0456 Rev 7 §72**
 //! describes it: the L4's again, plus what [`Variant::U5`] lists.
+//! The U5G9's OTG_HS has its own embedded PHY and session controls
+//! ([`Variant::U5Hs`], `variant = "u5hs"`, RM0456 Rev 7 §73).
 //! `variant = "bcm2835"` is the Raspberry Pi's core — the same Synopsys IP in
 //! its high-speed, internal-DMA configuration, which a Broadcom SoC wraps
 //! with no vendor registers of its own: what [`Variant::Bcm2835`] lists.
@@ -525,6 +527,9 @@ const USBCFG_H7_FIXED: u32 = 1 << 4;
 /// acted on: the ULPI PHY behind them is only present or absent
 /// ([`Params::ulpi`]), with V<sub>BUS</sub> on the cable (§57.14.4).
 const USBCFG_WRITABLE_H7: u32 = USBCFG_WRITABLE | (1 << 15) | (0x1ff << 17);
+/// RM0456 Rev 7 §73.14.4. A fixed UTMI interface, with TSDPS and PHYLPC.
+const USBCFG_WRITABLE_U5HS: u32 =
+    USBCFG_FDMOD | USBCFG_FHMOD | (1 << 22) | (1 << 15) | (0xf << 10) | 7;
 /// `SRPCAP`, bit 8.
 const USBCFG_SRPCAP: u32 = 1 << 8;
 /// `HNPCAP`, bit 9.
@@ -541,6 +546,17 @@ const CCFG_L4_VBDEN: u32 = 1 << 21;
 /// four detection *results* at 3:0 are read-only and read zero — there is no
 /// charger on a modelled bus.
 const CCFG_L4_WRITABLE: u32 = 0x3f << 16;
+
+// -- GCCFG, STM32U5 OTG_HS (RM0456 Rev 7 §73.14.18) --------------------------
+
+/// The battery charger controls, VBDEN, the override and FORCEHOSTPD.
+/// Bit 16 is HCDPEN on this PHY.
+const CCFG_U5HS_WRITABLE: u32 = 0x3ff << 16;
+/// Override the B-session detector. ST's HAL also calls this VBVALEXTOEN.
+const CCFG_VBVALOVEN: u32 = 1 << 24;
+const CCFG_VBVALOVAL: u32 = 1 << 23;
+/// Level at the VBUS comparator, independent of the software override.
+const CCFG_SESSVLD: u32 = 1 << 3;
 
 // -- GRSTCTL ----------------------------------------------------------------
 
@@ -1062,7 +1078,24 @@ pub enum Variant {
     /// The pads and the V<sub>BUS</sub> sense are the S3's `USB_WRAP` block,
     /// outside this core: B-session is valid, as on [`Variant::F4`].
     Esp32s3,
+    /// The STM32U5G9 OTG_HS with the embedded high-speed PHY, from
+    /// **RM0456 Rev 7 §73**. The PHY needs both `phy-enable`
+    /// (`SYSCFG_OTGHSPHYCR.EN`) and `phy-clock` (`RCC_AHB2ENR1.OTGHSPHYEN`).
+    /// As with `enable`, an unwired input is assumed high.
+    ///
+    /// `GCCFG.VBVALOVEN` and `VBVALOVAL` override the B-session normally
+    /// sensed with `VBDEN` (§73.14.18). The core can still override the
+    /// PHY's result with `GOTGCTL.BVALOEN` (§73.14.1). The charger controls
+    /// are storage. This models slave-mode transfers with full-speed
+    /// signalling by default. No DMA, PHY analog tuning or PLL lock time.
+    U5Hs,
 }
+
+/// The Synopsys release modeled for [`Variant::U5Hs`]. RM0456 §73.14
+/// documents ST's CID but omits the Synopsys ID at +0x40. Use the 3.10a
+/// revision recognized by ST's STM32U5 HAL PCD (`USB_OTG_CORE_ID_310A`)
+/// and the driver in rsemu/rsemu#270. A specific die revision is unverified.
+pub const U5HS_GSNPSID: u32 = 0x4f54_310a;
 
 /// `GSNPSID` on [`Variant::Bcm2835`]: the "OT" signature and core release
 /// 2.80a (FreeBSD `dwc_otgreg.h`, `DOTG_GSNPSID_REV_2_80a`).
@@ -1113,23 +1146,25 @@ impl Variant {
             "l4" => Some(Variant::L4),
             "h7" => Some(Variant::H7),
             "u5" => Some(Variant::U5),
+            "u5hs" => Some(Variant::U5Hs),
             "bcm2835" => Some(Variant::Bcm2835),
             "esp32s3" => Some(Variant::Esp32s3),
             _ => None,
         }
     }
 
-    /// Whether this is one of the later instances of the core whose
-    /// session-sensing `GCCFG` and soft-reset rules are RM0351 §47's:
-    /// [`Variant::L4`] or [`Variant::H7`].
+    /// Whether the core tracks B-session edges and keeps the PHY
+    /// configuration through a core soft reset.
     const fn senses_sessions(self) -> bool {
-        matches!(self, Variant::L4 | Variant::H7 | Variant::U5)
+        matches!(
+            self,
+            Variant::L4 | Variant::H7 | Variant::U5 | Variant::U5Hs
+        )
     }
 
-    /// Whether `GOTGCTL.CURMOD` and `GLPMCFG` exist: [`Variant::H7`] and
-    /// [`Variant::U5`].
+    /// Whether `GOTGCTL.CURMOD` and `GLPMCFG` exist.
     const fn has_curmod_and_lpm(self) -> bool {
-        matches!(self, Variant::H7 | Variant::U5)
+        matches!(self, Variant::H7 | Variant::U5 | Variant::U5Hs)
     }
 
     /// Whether the device half has `DIEPDMAn`/`DOEPDMAn` and moves its data
@@ -1429,6 +1464,12 @@ impl State {
             state.gusbcfg = USBCFG_RESET_VALUE_L4;
             // RM0351 §47.15.20: "Reset value: 0x0200 0400".
             state.hptxfsiz = 0x0200_0400;
+        }
+        if variant == Variant::U5Hs {
+            // RM0456 §73.14.4, §73.14.14 and §73.14.21.
+            state.gusbcfg = 0x0000_1400;
+            state.grxfsiz = 0x0400;
+            state.hptxfsiz = 0x0400_0800;
         }
         if variant == Variant::Bcm2835 {
             state.gusbcfg = USBCFG_RESET_VALUE_BCM2835;
@@ -1783,6 +1824,7 @@ impl Dwc2 {
         match self.variant {
             Variant::F4 | Variant::Bcm2835 | Variant::Esp32s3 => true,
             Variant::H7 if self.ulpi_selected(state) => self.params.ulpi,
+            Variant::U5Hs => self.gate.phy_powered(),
             Variant::L4 | Variant::H7 | Variant::U5 => state.gccfg & CCFG_L4_PWRDWN != 0,
         }
     }
@@ -1805,9 +1847,15 @@ impl Dwc2 {
     fn b_session_valid(&self, state: &State) -> bool {
         match self.variant {
             Variant::F4 | Variant::Bcm2835 | Variant::Esp32s3 => true,
-            Variant::L4 | Variant::H7 | Variant::U5 => {
+            Variant::L4 | Variant::H7 | Variant::U5 | Variant::U5Hs => {
                 if state.gotgctl & OTGCTL_BVALOEN != 0 {
                     state.gotgctl & OTGCTL_BVALOVAL != 0
+                } else if self.variant == Variant::U5Hs {
+                    if state.gccfg & CCFG_VBVALOVEN != 0 {
+                        state.gccfg & CCFG_VBVALOVAL != 0
+                    } else {
+                        self.u5hs_vbus(state)
+                    }
                 } else if self.ulpi_selected(state) {
                     // The ULPI PHY senses V<sub>BUS</sub> — if there is a PHY
                     // to sense it.
@@ -1818,6 +1866,12 @@ impl Dwc2 {
                 }
             }
         }
+    }
+
+    /// RM0456 §73.14.18. VBDEN powers the VBUS comparator. The PHY
+    /// itself has a separate pair of enables for driving the bus.
+    fn u5hs_vbus(&self, state: &State) -> bool {
+        state.gccfg & CCFG_L4_VBDEN != 0 && self.vbus()
     }
 
     /// Whether an external ULPI PHY's register file is reachable through
@@ -1846,15 +1900,16 @@ impl Dwc2 {
 
     /// Plug a host into the far end of the cable, or unplug it: whether
     /// V<sub>BUS</sub> is present, as the ULPI PHY on an [`Variant::H7`]
-    /// core with [`Params::ulpi`] senses it.
+    /// core with [`Params::ulpi`] or the embedded PHY on [`Variant::U5Hs`]
+    /// senses it.
     ///
     /// The PHY's USB Interrupt Status follows (`VbusValid` and `SessValid`
     /// with a host, `SessEnd` without), and its Interrupt Latch takes the
     /// edges its enables ask for. With `GUSBCFG.PHYSEL` clear the B-session
     /// is the PHY's, so the device half also comes off the bus with the host,
     /// or back on, and `GINTSTS.SRQINT` / `GOTGINT.SEDET` report it as they
-    /// report any session change (RM0351 §47.6.2). On every other core this
-    /// is stored and acts on nothing.
+    /// report any session change (RM0351 §47.6.2). A U5 HS core senses the
+    /// same signal through `GCCFG.VBDEN` unless overridden.
     ///
     /// An input from outside the machine, like the far host's port enable
     /// ([`UsbBus::enabled`]): not part of a snapshot, and the caller's to
@@ -2852,7 +2907,10 @@ impl Dwc2 {
             GOTGCTL => {
                 let mut value = state.gotgctl & self.otgctl_writable();
                 if Dwc2::host_mode(&state) {
-                    value |= OTGCTL_SRQSCS | OTGCTL_ASVLD;
+                    value |= OTGCTL_ASVLD;
+                    if self.variant != Variant::U5Hs {
+                        value |= OTGCTL_SRQSCS;
+                    }
                 } else {
                     value |= OTGCTL_CIDSTS;
                     if self.b_session_valid(&state) {
@@ -2866,7 +2924,9 @@ impl Dwc2 {
             }
             GOTGINT => state.gotgint,
             GAHBCFG => state.gahbcfg & self.ahbcfg_writable(),
-            GUSBCFG if self.variant == Variant::Bcm2835 => state.gusbcfg & USBCFG_WRITABLE_H7,
+            GUSBCFG if matches!(self.variant, Variant::Bcm2835 | Variant::U5Hs) => {
+                state.gusbcfg & self.usbcfg_writable()
+            }
             GUSBCFG if self.variant == Variant::H7 => {
                 // `PHYSEL` is the guest's to choose on the HS core.
                 (state.gusbcfg & USBCFG_WRITABLE_H7) | USBCFG_H7_FIXED
@@ -2919,7 +2979,11 @@ impl Dwc2 {
                 free | (TX_QUEUE_DEPTH << 16)
             }
             ulpi::GPVNDCTL if self.ulpi_fitted() => state.ulpi.gpvndctl,
+            GCCFG if self.variant == Variant::U5Hs && self.u5hs_vbus(&state) => {
+                state.gccfg | CCFG_SESSVLD
+            }
             GCCFG => state.gccfg,
+            GSNPSID if self.variant == Variant::U5Hs => U5HS_GSNPSID,
             CID => state.cid,
             GLPMCFG if self.variant.has_curmod_and_lpm() => state.glpmcfg,
             GDFIFOCFG if self.variant == Variant::H7 => state.gdfifocfg,
@@ -3122,6 +3186,10 @@ impl Dwc2 {
             GNPTXFSIZ => state.gnptxfsiz = value,
             GCCFG => match self.variant {
                 Variant::F4 | Variant::Bcm2835 | Variant::Esp32s3 => state.gccfg = value,
+                Variant::U5Hs => {
+                    state.gccfg = value & CCFG_U5HS_WRITABLE;
+                    after = After::Gadget;
+                }
                 Variant::L4 | Variant::H7 | Variant::U5 => {
                     state.gccfg = value & CCFG_L4_WRITABLE;
                     // `PWRDWN` and `VBDEN` both decide whether the device half
@@ -3194,13 +3262,15 @@ impl Dwc2 {
         match self.variant {
             Variant::F4 | Variant::Bcm2835 | Variant::Esp32s3 => OTGCTL_WRITABLE,
             Variant::L4 | Variant::H7 | Variant::U5 => OTGCTL_WRITABLE_L4,
+            // RM0456 §73.14.1 reserves the HNP and SRP request bits.
+            Variant::U5Hs => OTGCTL_WRITABLE_L4 & !OTGCTL_WRITABLE,
         }
     }
 
     /// `GAHBCFG`'s writable bits on this variant.
     fn ahbcfg_writable(&self) -> u32 {
         match self.variant {
-            Variant::F4 | Variant::L4 | Variant::U5 => AHBCFG_WRITABLE,
+            Variant::F4 | Variant::L4 | Variant::U5 | Variant::U5Hs => AHBCFG_WRITABLE,
             Variant::H7 | Variant::Bcm2835 | Variant::Esp32s3 => AHBCFG_WRITABLE | AHBCFG_DMAEN,
         }
     }
@@ -3210,6 +3280,7 @@ impl Dwc2 {
         match self.variant {
             Variant::F4 | Variant::L4 | Variant::U5 | Variant::Esp32s3 => USBCFG_WRITABLE,
             Variant::H7 | Variant::Bcm2835 => USBCFG_WRITABLE_H7,
+            Variant::U5Hs => USBCFG_WRITABLE_U5HS,
         }
     }
 
@@ -3218,9 +3289,10 @@ impl Dwc2 {
     /// device half belongs on the bus. Nothing on an F4, where neither is a
     /// condition.
     fn after_session_write(&self) -> After {
-        match self.variant {
-            Variant::F4 | Variant::Bcm2835 | Variant::Esp32s3 => After::Nothing,
-            Variant::L4 | Variant::H7 | Variant::U5 => After::Gadget,
+        if self.variant.senses_sessions() {
+            After::Gadget
+        } else {
+            After::Nothing
         }
     }
 
@@ -3409,7 +3481,7 @@ impl Dwc2 {
             w.write_u32(state.gdfifocfg)?;
         }
         // A U5's one, likewise.
-        if self.variant == Variant::U5 {
+        if matches!(self.variant, Variant::U5 | Variant::U5Hs) {
             w.write_u32(state.glpmcfg)?;
         }
         // A BCM2835's sixteen `HCDMAn`, likewise last: only it has them.
@@ -3531,7 +3603,7 @@ impl Dwc2 {
                 )));
             }
         }
-        if self.variant == Variant::U5 {
+        if matches!(self.variant, Variant::U5 | Variant::U5Hs) {
             restored.glpmcfg = r.read_u32()?;
             if restored.glpmcfg & !LPMCFG_WRITABLE_H7 != 0 {
                 return Err(Error::State(String::from(
@@ -3622,24 +3694,23 @@ impl Dwc2Controller {
     ///
     /// * `bus` — the named [`UsbBus`] this controller is the root of. Required.
     /// * `channels` — how many host channels, 1 to 16. Defaults to 8, which is
-    ///   what STM32's OTG_FS has, and to 16 on `h7`.
+    ///   what STM32's OTG_FS has, and to 16 on `h7` and `u5hs`.
     /// * `endpoints` — how many device-mode endpoints, 1 to 16. Defaults to 4,
-    ///   which is what STM32's OTG_FS has, and to 9 on `h7`.
+    ///   which is what STM32's OTG_FS has, and to 9 on `h7` and `u5hs`.
     /// * `port` — which port of `bus` the device half plugs into when firmware
     ///   selects device mode. Defaults to 0, the port a host controller on the
     ///   same bus roots.
     /// * `fifo` — 32-bit words of dedicated FIFO RAM. Defaults to 320, which is
-    ///   the 1.25 KiB of an OTG_FS, and to 1024 (4 KiB) on `h7`.
+    ///   the 1.25 KiB of an OTG_FS, and to 1024 (4 KiB) on `h7` and `u5hs`.
     /// * `phyclock` — clock-domain ticks in one PHY clock. Defaults to 1, the
     ///   controller sitting on its own 48 MHz domain.
     /// * `speed` — `"full"` (default) for an OTG_FS, `"high"` for the same core
     ///   behind a high-speed PHY.
     /// * `cid` — what the vendor's user-ID register reads. Defaults to zero,
     ///   because the value belongs to the part rather than to the core — except
-    ///   on `h7` and `u5`, the variants that are single parts: `0x0000_2300`
-    ///   and `0x0000_3000`.
+    ///   on `h7` (`0x2300`), `u5` (`0x3000`) and `u5hs` (`0x5000`).
     /// * `variant` — whose instance of the core: `"f4"` (default), `"l4"`,
-    ///   `"h7"` or `"u5"`. See [`Variant`].
+    ///   `"h7"`, `"u5"`, `"u5hs"`, `"bcm2835"` or `"esp32s3"`. See [`Variant`].
     /// * `ulpi` — whether a ULPI PHY is fitted to the core's ULPI port, with
     ///   V<sub>BUS</sub> on the cable. Defaults to false. Acted on by `h7`
     ///   only; see [`Params::ulpi`].
@@ -3658,7 +3729,7 @@ impl Dwc2Controller {
                 at: String::from(CLASS_NAME),
                 message: alloc::format!(
                     "`variant` is whose instance of the core this is, so it is `f4`, `l4`, \
-                     `h7`, `u5`, `bcm2835` or `esp32s3`, not `{name}`"
+                     `h7`, `u5`, `u5hs`, `bcm2835` or `esp32s3`, not `{name}`"
                 ),
             });
         };
@@ -3669,6 +3740,8 @@ impl Dwc2Controller {
             // The U5's OTG_FS: 12 channels, 6 endpoints, 1.25 KiB and `CID`
             // 0x3000 (RM0456 §72.3 Table 749, §72.15.16).
             Variant::U5 => (12, 6, 320, 0x3000),
+            // RM0456 §73.2 and §73.14.19.
+            Variant::U5Hs => (16, 9, 1024, 0x5000),
             Variant::F4 | Variant::L4 => (8, 4, 320, 0),
             // The BCM2835's: 8 channels, 8 endpoints, 4080 words
             // ([`BCM2835_GHWCFG`]). `GUID` is the board's to say.
@@ -3935,8 +4008,6 @@ impl Device for Dwc2Controller {
     }
 
     fn sink(&self, port: &str, sources: &[WireId]) -> Option<SinkPin> {
-        // `enable` and `reset`; `irq` is an output and the block has no other
-        // input.
         gate::sink(&self.core, port, sources)
     }
 
@@ -4089,7 +4160,7 @@ static DWC2_PROPERTIES: &[PropertySpec] = &[
         kind: ValueKind::Str,
         required: false,
         summary: "whose instance of the core: `f4` (default, RM0090), `l4` (RM0351), `h7` \
-                  (RM0433 §57, the OTG_HS core, device-mode buffer DMA), `u5` (RM0456 §72), \
+                  (RM0433 §57, the OTG_HS core, device-mode buffer DMA), `u5` (RM0456 §72), `u5hs` (RM0456 §73), \
                   `bcm2835` (the Raspberry Pi's, host-mode buffer DMA) or `esp32s3` (the \
                   ESP32-S3's USB OTG, device-mode buffer DMA)",
     },
@@ -4189,11 +4260,13 @@ pub fn schema() -> rsemu_core::machine::validate::ClassSchema {
         .prop(PropSchema::new("ulpi-product", ValueKind::Uint).range(0, u64::from(u16::MAX)))
         .prop(
             PropSchema::new("variant", ValueKind::Str)
-                .values(&["f4", "l4", "h7", "u5", "bcm2835", "esp32s3"]),
+                .values(&["f4", "l4", "h7", "u5", "u5hs", "bcm2835", "esp32s3"]),
         )
         .port(pin::IRQ, PortDir::Out)
         .port(gate::ENABLE_PIN, PortDir::In)
         .port(gate::RESET_PIN, PortDir::In)
+        .port(gate::PHY_ENABLE_PIN, PortDir::In)
+        .port(gate::PHY_CLOCK_PIN, PortDir::In)
         .region("")
         .region("regs")
 }

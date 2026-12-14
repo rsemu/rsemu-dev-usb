@@ -1,4 +1,5 @@
-//! The two inputs a reset-and-clock controller drives: `enable` and `reset`.
+//! The core clock and reset pins, and the U5 HS transceiver's independent
+//! `phy-clock` and `phy-enable`. Only the latter two remove its pull-up.
 //!
 //! On an STM32 these are `RCC_AHB2ENR.OTGFSEN` and `RCC_AHB2RSTR.OTGFSRST` —
 //! bit 12 of each on an STM32L476 (`RCC_AHB2ENR_OTGFSEN_Pos`,
@@ -48,11 +49,11 @@
 use alloc::sync::{Arc, Weak};
 use alloc::vec::Vec;
 
-use rsemu_core::device::{ResetKind, SinkPin};
+use rsemu_core::device::SinkPin;
 use rsemu_core::sync::{AtomicBool, LockRank, Mutex, Ordering};
 use rsemu_core::wire::{FanIn, Level, Resolve, WireId, WireSink};
 
-use super::Dwc2;
+use super::{Dwc2, Variant};
 
 /// The name of the clock-enable input.
 pub const ENABLE_PIN: &str = "enable";
@@ -60,7 +61,13 @@ pub const ENABLE_PIN: &str = "enable";
 /// The name of the block-reset input.
 pub const RESET_PIN: &str = "reset";
 
-/// The two levels a clock controller drives, and what they mean.
+/// `SYSCFG_OTGHSPHYCR.EN` on the STM32U5 OTG_HS (RM0456 §15.3.12).
+pub const PHY_ENABLE_PIN: &str = "phy-enable";
+
+/// `RCC_AHB2ENR1.OTGHSPHYEN` on the STM32U5 OTG_HS (RM0456 §11).
+pub const PHY_CLOCK_PIN: &str = "phy-clock";
+
+/// The levels driven by a clock controller and the PHY control logic.
 #[derive(Debug)]
 pub struct ClockGate {
     /// Whether a board drew an `enable` wire at all. Topology, not state.
@@ -69,6 +76,10 @@ pub struct ClockGate {
     clocked: AtomicBool,
     /// The reset bit, as the wire last delivered it.
     in_reset: AtomicBool,
+    /// The U5 HS transceiver has its own clock and enable. Either
+    /// defaults high until a wire is drawn, then follows its driver.
+    phy_enable: AtomicBool,
+    phy_clock: AtomicBool,
     /// The pins built for this gate. A net holds a sink weakly, so the strong
     /// reference has to live somewhere.
     pins: Mutex<Vec<Arc<GatePin>>>,
@@ -88,6 +99,8 @@ impl ClockGate {
             wired: AtomicBool::new(false),
             clocked: AtomicBool::new(false),
             in_reset: AtomicBool::new(false),
+            phy_enable: AtomicBool::new(true),
+            phy_clock: AtomicBool::new(true),
             pins: Mutex::with_rank(LockRank::WIRE, Vec::new()),
         }
     }
@@ -96,6 +109,10 @@ impl ClockGate {
     #[must_use]
     pub fn clocked(&self) -> bool {
         !self.wired.load(Ordering::Relaxed) || self.clocked.load(Ordering::Relaxed)
+    }
+
+    pub(super) fn phy_powered(&self) -> bool {
+        self.phy_enable.load(Ordering::Relaxed) && self.phy_clock.load(Ordering::Relaxed)
     }
 
     /// Whether the reset line is being held.
@@ -118,11 +135,6 @@ impl ClockGate {
         self.clocked.store(high, Ordering::Relaxed);
     }
 
-    /// Record `reset`'s level, and say whether this was its rising edge.
-    fn take_reset(&self, high: bool) -> bool {
-        !self.in_reset.swap(high, Ordering::Relaxed) && high
-    }
-
     /// Record `reset`'s level and nothing else: for the core, which resets
     /// itself when it reaches the edge (`Dwc2::gate_edge`).
     pub(super) fn set_reset(&self, high: bool) {
@@ -130,11 +142,13 @@ impl ClockGate {
     }
 }
 
-/// Which of the two inputs a pin is.
+/// Which input a pin drives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Input {
     Enable,
     Reset,
+    PhyEnable,
+    PhyClock,
 }
 
 /// One gate input, as something a wire can drive.
@@ -158,37 +172,50 @@ impl WireSink for GatePin {
         // The clock controller drives these after its own critical section,
         // so taking the register lock here is in order.
         let gate = owner.clock_gate();
+        // An external PHY edge changes the pull-up immediately, independent
+        // of the host frame timer and core register clock. Its level is
+        // re-driven on load by SYSCFG or RCC.
         let edge = match self.which {
             Input::Enable => gate.clocked() != high,
             Input::Reset => gate.in_reset() != high,
+            Input::PhyEnable | Input::PhyClock => {
+                let pin = if self.which == Input::PhyEnable {
+                    &gate.phy_enable
+                } else {
+                    &gate.phy_clock
+                };
+                if pin.swap(high, Ordering::Relaxed) != high {
+                    owner.settle_gadget();
+                }
+                return;
+            }
         };
         if edge {
-            // The core places the edge, and records the level itself
-            // (`Dwc2::gate_edge`). Not for a level that changes nothing — a
-            // board's first drive of a pin it drew, the clock controller
-            // republishing every gate after a load.
+            // The core places the edge, and records the level itself.
             owner.gate_edge(self.which == Input::Reset, high);
-            return;
+        } else {
+            owner.regate();
         }
-        match self.which {
-            Input::Enable => owner.clock_gate().set_enable(high),
-            Input::Reset => {
-                if owner.clock_gate().take_reset(high) {
-                    owner.reset(ResetKind::Warm);
-                }
-            }
-        }
-        // Whether there is a frame to wait for depends on the gate.
-        owner.regate();
     }
 }
 
-/// The sink for `enable` or `reset`, or `None` for any other port name.
+/// Resolve a gate or PHY input by name.
 #[must_use]
 pub fn sink(owner: &Arc<Dwc2>, port: &str, sources: &[WireId]) -> Option<SinkPin> {
     let which = match port {
         ENABLE_PIN => Input::Enable,
         RESET_PIN => Input::Reset,
+        PHY_ENABLE_PIN if owner.variant() == Variant::U5Hs => {
+            owner
+                .clock_gate()
+                .phy_enable
+                .store(false, Ordering::Relaxed);
+            Input::PhyEnable
+        }
+        PHY_CLOCK_PIN if owner.variant() == Variant::U5Hs => {
+            owner.clock_gate().phy_clock.store(false, Ordering::Relaxed);
+            Input::PhyClock
+        }
         _ => return None,
     };
     if which == Input::Enable {
