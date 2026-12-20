@@ -3025,6 +3025,113 @@ fn s3_slave_setup_holds_off_a_stale_reply_during_set_configuration() {
 }
 
 #[test]
+#[cfg(feature = "dev-usb-cdc-host")]
+fn s3_slave_ep0_enumerates_a_cdc_device_and_opens_its_port() {
+    use crate::cdc_host::{CdcHost, TEST_CONFIG};
+    use rsemu_bus::usb::request::{GET_DESCRIPTOR, SET_ADDRESS, SET_CONFIGURATION};
+    use rsemu_core::host::chardev::CharPort;
+
+    // Run the real host against a synthetic guest. Each host frame runs
+    // until NAK, then the guest handles one stage through the S3 registers.
+    let g = s3_dma(false).g;
+    let host = CdcHost::with_parts(
+        Arc::clone(&g.bus),
+        ROOT_PORT,
+        Arc::new(CharPort::new()),
+        true,
+    );
+    let frame = || host.advance_to(host.next_event_tick().expect("host clock"));
+    g.bring_up();
+    assert_eq!(g.read(GAHBCFG) & AHBCFG_DMAEN, 0);
+    frame(); // debounce
+    frame(); // bus reset
+    assert_ne!(g.read(GINTSTS) & GINT_USBRST, 0);
+    g.write(GINTSTS, GINT_USBRST | GINT_ENUMDNE);
+    g.write(doep(0), EPCTL_SNAK);
+    g.write(doep(0) + 0x10, 3 << DTSIZ0_STUPCNT_SHIFT);
+
+    let one = 1 << DTSIZ_PKTCNT_SHIFT;
+    let send = |packet: &[u8]| {
+        g.arm_ep0_in(packet);
+        assert_eq!(g.read(diep(0) + 0x10), one);
+        frame();
+        assert_ne!(g.read(diep(0) + 0x08) & DIEPINT_XFRC, 0);
+        g.write(diep(0) + 0x08, DIEPINT_XFRC);
+    };
+    for expected in [
+        (GET_DESCRIPTOR, 8),
+        (SET_ADDRESS, 0),
+        (GET_DESCRIPTOR, 18),
+        (GET_DESCRIPTOR, 9),
+        (GET_DESCRIPTOR, 67),
+        (SET_CONFIGURATION, 0),
+        (0x20, 7), // SET_LINE_CODING
+        (0x22, 0), // SET_CONTROL_LINE_STATE
+    ] {
+        // SET_ADDRESS includes a recovery delay before the next request.
+        for _ in 0..8 {
+            frame();
+            if g.read(GINTSTS) & GINT_RXFLVL != 0 {
+                break;
+            }
+        }
+        let (kind, ep, bytes) = g.pop().expect("next SETUP");
+        assert_eq!((kind, ep), (PKTSTS_SETUP_DATA, 0));
+        let req = SetupPacket::decode(&bytes.try_into().unwrap());
+        assert_eq!((req.request, req.length), expected);
+        assert_eq!(g.pop(), Some((PKTSTS_SETUP_COMPLETE, 0, vec![])));
+        // The host can already have tried the data OUT, setting OTEPDIS.
+        let intr = g.read(doep(0) + 0x08);
+        assert_eq!(intr & (DOEPINT_STUP | DOEPINT_XFRC), DOEPINT_STUP);
+        g.write(
+            doep(0) + 0x10,
+            g.read(doep(0) + 0x10) | (3 << DTSIZ0_STUPCNT_SHIFT),
+        );
+        g.write(doep(0) + 0x08, intr);
+
+        if req.request == GET_DESCRIPTOR {
+            let reply = match req.value {
+                0x100 => DESCRIPTOR.as_slice(),
+                0x200 => TEST_CONFIG.as_slice(),
+                _ => panic!("unexpected descriptor"),
+            };
+            // TinyUSB programs EP0 one packet at a time, including the
+            // 64 + 3 byte configuration descriptor.
+            for packet in reply[..usize::from(req.length)].chunks(64) {
+                send(packet);
+            }
+            g.write(doep(0) + 0x10, one);
+            g.write(doep(0), EPCTL_EPENA | EPCTL_CNAK);
+            frame();
+            assert_eq!(g.pop(), Some((PKTSTS_OUT_COMPLETE, 0, vec![])));
+            assert_eq!(g.read(doep(0) + 0x08), DOEPINT_XFRC);
+            g.write(doep(0) + 0x08, DOEPINT_XFRC);
+        } else {
+            if req.request == SET_ADDRESS {
+                g.write(
+                    DCFG,
+                    DSPD_FULL_FS_PHY | (u32::from(req.value) << DCFG_DAD_SHIFT),
+                );
+            } else if req.request == 0x20 {
+                // SET_LINE_CODING is the only OUT data stage.
+                g.write(doep(0) + 0x10, one | 7);
+                g.write(doep(0), EPCTL_EPENA | EPCTL_CNAK);
+                frame();
+                assert_eq!(
+                    g.pop(),
+                    Some((PKTSTS_OUT_DATA, 0, vec![0, 0xc2, 1, 0, 0, 0, 8]))
+                );
+                assert_eq!(g.pop(), Some((PKTSTS_OUT_COMPLETE, 0, vec![])));
+                g.write(doep(0) + 0x08, DOEPINT_XFRC);
+            }
+            send(&[]);
+        }
+        assert!(g.pop().is_none());
+    }
+    assert!(host.is_open());
+}
+
+#[test]
 fn slave_in_counts_whole_packets_and_discards_each_packets_padding() {
     let g = gadget();
     g.bring_up();

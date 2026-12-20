@@ -879,3 +879,6 @@ pub fn schema() -> rsemu_core::machine::validate::ClassSchema {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(all(test, feature = "dev-usb-dwc2"))]
+pub(crate) use tests::CONFIG as TEST_CONFIG;

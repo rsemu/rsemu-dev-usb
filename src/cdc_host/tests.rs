@@ -7,7 +7,7 @@ use rsemu_core::host::chardev::CharPort;
 /// A configuration with a CDC-ACM function as TinyUSB lays one out: the
 /// communications interface with its functional descriptors and
 /// notification endpoint, then the data interface.
-const CONFIG: [u8; 67] = [
+pub(crate) const CONFIG: [u8; 67] = [
     9, 2, 67, 0, 2, 1, 0, 0x80, 50, // configuration
     9, 4, 0, 0, 1, 2, 2, 0, 0, // interface 0: communications, ACM
     5, 0x24, 0, 0x20, 1, // header
