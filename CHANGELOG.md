@@ -10,6 +10,16 @@ rsemu 0.0.29. For the history of this code before 0.1.0, see
 [rsemu's changelog](https://github.com/rsemu/rsemu/blob/master/CHANGELOG.md).
 
 ## [Unreleased]
+## [0.2.5](https://github.com/rsemu/rsemu-dev-usb/compare/v0.2.4...v0.2.5) - 2026-12-20
+
+### Fixed
+
+- *(dev-usb)* NAK both control directions on a dwc2 setup packet
+- *(dev-usb)* count slave IN bytes as packets enter the dwc2 FIFO
+
+### Other
+
+- *(dev-usb)* enumerate a slave-mode ESP32-S3 on the CDC host
 ## [0.2.4](https://github.com/rsemu/rsemu-dev-usb/compare/v0.2.3...v0.2.4) - 2026-12-14
 
 ### Fixed
