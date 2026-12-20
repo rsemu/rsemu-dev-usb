@@ -216,9 +216,10 @@
 //! §34.15.2 for `GRXSTSP`'s device-mode `PKTSTS` encoding, together with the
 //! **USB 2.0 specification** §8.4 for what a transaction is, §8.5.3 for the
 //! three stages of a control transfer and §9.2.7 for the rule that a `SETUP` is
-//! never `NAK`ed or `STALL`ed. **No driver and no emulator was consulted**: the
-//! Linux dwc2 gadget driver is GPLv2 and ST's device library is
-//! vendor-licensed, and neither was opened (`ROADMAP.md` §1).
+//! never `NAK`ed or `STALL`ed. The slave-mode IN counters follow RM0433
+//! §57.14 (`OTG_DIEPTSIZ0` and `OTG_DIEPTSIZx`). TinyUSB 0.18.0 (MIT),
+//! `src/portable/synopsys/dwc2/dcd_dwc2.c`, provided the register sequence
+//! for the ESP32-S3 slave-mode regression test. No emulator was consulted.
 
 #[cfg(test)]
 mod tests;
@@ -527,6 +528,8 @@ pub(super) const NAK_SETTLE_PHY_CLOCKS: u64 = 8;
 pub(super) struct InEndpoint {
     ctl: u32,
     int: u32,
+    /// Counts remaining on the wire. In slave mode the guest sees the
+    /// bytes still to *write* to the FIFO instead (see [`in_tsiz`]).
     tsiz: u32,
     /// `DIEPDMAn`: where buffer DMA fetches this endpoint's next byte from.
     /// Advanced as the data moves.
@@ -869,6 +872,26 @@ fn set_counts(endpoint: usize, dir_in: bool, tsiz: u32, bytes: u32, packets: u32
     cleared | (bytes & xmask) | ((packets & pmask) << DTSIZ_PKTCNT_SHIFT)
 }
 
+/// RM0433, OTG_DIEPTSIZ0 and OTG_DIEPTSIZx: XFRSIZ counts down when a
+/// packet enters the Tx FIFO, PKTCNT when it leaves. Derive the former
+/// from the staged packets so an IN token still sees the original length,
+/// including across a snapshot. Each packet occupies whole FIFO words.
+fn in_tsiz(index: usize, ep: &InEndpoint) -> u32 {
+    if ep.tx.is_empty() || ep.ctl & EPCTL_EPENA == 0 {
+        return ep.tsiz;
+    }
+    let mps = packet_size(index, ep.ctl);
+    let packet_words = words_of(mps as usize);
+    let words = ep.tx.len() as u32 / 4;
+    let full = words / packet_words;
+    let left = xfrsiz(index, ep.tsiz).saturating_sub(full * mps);
+    // Only the last packet may be short. A partial packet still counts
+    // against XFRSIZ until its final word has been pushed.
+    let tail = (words % packet_words) * 4;
+    let unstaged = if left <= tail { 0 } else { left };
+    set_counts(index, true, ep.tsiz, unstaged, pktcnt(index, true, ep.tsiz))
+}
+
 // ---------------------------------------------------------------------------
 // The register file
 // ---------------------------------------------------------------------------
@@ -887,6 +910,7 @@ pub(super) fn read(core: &Dwc2, state: &State, offset: u64) -> u32 {
         return match (offset - DIEP_BASE) % EP_STRIDE {
             0x00 => in_ctl(index, ep.ctl),
             0x08 => in_int(ep),
+            0x10 if !core.device_dma(state) => in_tsiz(index, ep),
             0x10 => ep.tsiz,
             // `DIEPDMAn`, on a core with device buffer DMA.
             0x14 if core.variant().has_device_dma() => ep.dma,

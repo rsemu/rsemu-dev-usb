@@ -2921,6 +2921,88 @@ fn an_out_transfer_is_written_to_doepdma() {
 }
 
 #[test]
+fn s3_slave_ep0_counts_the_descriptor_before_the_host_reads_it() {
+    // rsemu #321. TinyUSB 0.18.0 (MIT) dcd_dwc2.c, handle_epin_slave:
+    // after pushing a packet, the driver reads XFRSIZ to decide whether
+    // to turn off this endpoint's FIFO-empty interrupt.
+    let g = s3_dma(false).g;
+    g.bring_up();
+    g.plug_in();
+    assert_eq!(g.read(GAHBCFG) & AHBCFG_DMAEN, 0);
+    g.write(DAINTMSK, 1 | (1 << 16));
+    g.write(DIEPMSK, DIEPINT_XFRC);
+    g.write(DOEPMSK, DOEPINT_STUP | DOEPINT_XFRC);
+    g.write(doep(0) + 0x10, 3 << DTSIZ0_STUPCNT_SHIFT);
+    let address = DeviceAddress::DEFAULT;
+    let mut get = ControlTransfer::device_to_host(host::get_descriptor(1, 0, 18));
+    assert_eq!(get.step(&g.bus, address, 64), Progress::Moved);
+    assert_eq!(
+        g.pop(),
+        Some((PKTSTS_SETUP_DATA, 0, GET_DEVICE_DESCRIPTOR.to_vec()))
+    );
+    assert_eq!(g.pop(), Some((PKTSTS_SETUP_COMPLETE, 0, vec![])));
+    assert_eq!(g.read(doep(0) + 0x08), DOEPINT_STUP);
+    g.write(doep(0) + 0x08, DOEPINT_STUP);
+
+    let one = 1 << DTSIZ_PKTCNT_SHIFT;
+    g.write(diep(0) + 0x10, one | 18);
+    g.write(diep(0), EPCTL_CNAK | EPCTL_EPENA);
+    g.write(DIEPEMPMSK, 1);
+    assert_eq!(g.read(DAINT), 1);
+    g.push(0, &DESCRIPTOR[..16]);
+    assert_eq!(g.read(diep(0) + 0x10), one | 18, "still a partial packet");
+    g.push(0, &DESCRIPTOR[16..]);
+    assert_eq!(
+        g.read(diep(0) + 0x10),
+        one,
+        "all bytes staged, one packet due"
+    );
+    assert_eq!(g.read(diep(0) + 0x08) & DIEPINT_XFRC, 0);
+    g.write(DIEPEMPMSK, 0);
+    assert_eq!(get.step(&g.bus, address, 64), Progress::Moved);
+    assert_eq!(get.data(), &DESCRIPTOR);
+    assert_eq!(g.read(diep(0) + 0x10), 0);
+    assert_eq!(g.read(DAINT), 1);
+    g.write(diep(0) + 0x08, DIEPINT_XFRC);
+    assert_eq!(g.read(DAINT), 0, "no extra empty interrupt");
+
+    g.write(doep(0) + 0x10, one);
+    g.write(doep(0), EPCTL_CNAK | EPCTL_EPENA);
+    assert_eq!(get.step(&g.bus, address, 64), Progress::Done);
+    assert_eq!(g.read(doep(0) + 0x10), 0);
+    assert_eq!(g.pop(), Some((PKTSTS_OUT_COMPLETE, 0, vec![])));
+    assert_eq!(g.read(doep(0) + 0x08), DOEPINT_XFRC);
+    assert!(g.pop().is_none());
+}
+
+#[test]
+fn slave_in_counts_whole_packets_and_discards_each_packets_padding() {
+    let g = gadget();
+    g.bring_up();
+    g.plug_in();
+    let tsiz = diep(1) + 0x10;
+    g.write(tsiz, (3 << 19) | 13);
+    g.write(diep(1), EPCTL_EPENA | EPCTL_CNAK | 5);
+    g.push(1, b"first");
+    assert_eq!(g.read(tsiz), (3 << 19) | 8);
+    g.push(1, b"next!");
+    assert_eq!(g.read(tsiz), (3 << 19) | 3);
+    g.push(1, b"end");
+    assert_eq!(g.read(tsiz), 3 << 19);
+    let fresh = gadget();
+    restore(&fresh, &snapshot(&g));
+    fresh.bus.set_enabled(ROOT_PORT, true);
+    assert_eq!(fresh.read(tsiz), 3 << 19);
+    for (packet, count) in [(b"first".as_slice(), 2), (b"next!", 1), (b"end", 0)] {
+        let mut buf = [0; 5];
+        let reply = fresh.bus.read(DeviceAddress::DEFAULT, 1, &mut buf);
+        assert_eq!(reply, Completion::ack(packet.len() as u64));
+        assert_eq!(&buf[..packet.len()], packet);
+        assert_eq!(fresh.read(tsiz), count << 19);
+    }
+}
+
+#[test]
 fn with_dmaen_clear_an_s3_is_still_slave_mode() {
     let d = s3_dma(true);
     d.g.bring_up();
