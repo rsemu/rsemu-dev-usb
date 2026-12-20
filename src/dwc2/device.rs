@@ -52,6 +52,12 @@
 //! into the FIFO is one whose next `IN` gets them. No queue, no callback, no
 //! deferred completion.
 //!
+//! A new `SETUP` puts both directions of its control pipe into NAK.
+//! Popping the setup completion also disables the OUT endpoint. Firmware
+//! clears the NAK with `CNAK` as it arms the data or status stage. This
+//! keeps a reply staged for an interrupted request off the wire while the
+//! guest processes the new one (RM0090 Rev 21 p. 1360, SETUP transactions).
+//!
 //! # Soft connect is what puts the device on the bus
 //!
 //! On the L4, H7, U5 and BCM2835 variants `DCTL.SDIS` resets **set** — the
@@ -1647,13 +1653,12 @@ fn accept_setup(core: &Dwc2, state: &mut State, endpoint: u8, packet: SetupPacke
     let stupcnt = (ep.tsiz >> DTSIZ0_STUPCNT_SHIFT) & 0x3;
     ep.tsiz = (ep.tsiz & !(0x3 << DTSIZ0_STUPCNT_SHIFT))
         | (stupcnt.saturating_sub(1) << DTSIZ0_STUPCNT_SHIFT);
-    // A setup packet ends whatever this control pipe was doing: a stall armed
-    // for the previous request does not survive into the next one (§9.2.7 — the
-    // condition on a control endpoint is cleared by the next `SETUP`, which is
-    // why a host does not have to send `CLEAR_FEATURE` after a request the
-    // device refused).
-    state.dev.din[index].ctl &= !EPCTL_STALL;
-    state.dev.dout[index].ctl &= !EPCTL_STALL;
+    // A new SETUP clears a control stall (§9.2.7) and sets both NAKs
+    // immediately (RM0090 Rev 21 p. 1360). Otherwise even an IN token
+    // for a zero-length status can pick up a previous descriptor (#321).
+    let din = &mut state.dev.din[index];
+    din.ctl = (din.ctl & !EPCTL_STALL) | EPCTL_NAKSTS;
+    ep.ctl = (ep.ctl & !EPCTL_STALL) | EPCTL_NAKSTS;
     if index == 0 {
         // A control transfer has begun: a `DAD` written before its next
         // `IN` completes is answered at only after it
@@ -1871,7 +1876,12 @@ pub(super) fn status_popped(state: &mut State, status: u32) {
     };
     match (status >> RXSTS_PKTSTS_SHIFT) & 0xf {
         PKTSTS_OUT_COMPLETE => ep.int |= DOEPINT_XFRC,
-        PKTSTS_SETUP_COMPLETE => ep.int |= DOEPINT_STUP,
+        PKTSTS_SETUP_COMPLETE => {
+            // The setup stage ends here in both slave and buffer DMA
+            // modes (RM0090 Rev 21 p. 1360, RM0433 §57.15.6).
+            ep.ctl &= !EPCTL_EPENA;
+            ep.int |= DOEPINT_STUP;
+        }
         _ => {}
     }
 }
@@ -2008,14 +2018,6 @@ pub(super) fn drain(core: &Dwc2) {
                     let addr = ep.dma;
                     ep.dma = ep.dma.wrapping_add(packet.data.len() as u32);
                     (index, addr, packet.data)
-                }
-                PKTSTS_SETUP_COMPLETE => {
-                    status_popped(&mut state, status);
-                    // "6. The core clears the endpoint enable bit for control
-                    // OUT endpoints" (RM0433 §57.15.6, the setup stage's
-                    // internal data flow).
-                    state.dev.dout[index].ctl &= !EPCTL_EPENA;
-                    continue;
                 }
                 _ => {
                     status_popped(&mut state, status);

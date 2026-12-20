@@ -2976,6 +2976,55 @@ fn s3_slave_ep0_counts_the_descriptor_before_the_host_reads_it() {
 }
 
 #[test]
+fn s3_slave_setup_holds_off_a_stale_reply_during_set_configuration() {
+    // rsemu #321. Start a fresh control transfer while a descriptor is
+    // still staged for the old one. SET_CONFIGURATION has no data stage:
+    // its next token is an IN with an empty host buffer.
+    let g = s3_dma(false).g;
+    g.bring_up();
+    g.plug_in();
+    let address = DeviceAddress::DEFAULT;
+    let mut get = ControlTransfer::device_to_host(host::get_descriptor(1, 0, 18));
+    assert_eq!(get.step(&g.bus, address, 64), Progress::Moved);
+    while g.pop().is_some() {}
+    g.write(doep(0) + 0x08, DOEPINT_STUP);
+    g.arm_ep0_in(&DESCRIPTOR);
+    g.arm_ep0_out();
+    let setup = host::set_configuration(1);
+    let mut set = ControlTransfer::host_to_device(setup, &[]);
+    assert_eq!(set.step(&g.bus, address, 64), Progress::Moved);
+    assert_eq!(
+        set.step(&g.bus, address, 64),
+        Progress::Nak,
+        "old IN held off"
+    );
+    assert_eq!(g.bus.write(address, 0, &[]), Completion::nak());
+    assert_ne!(g.read(diep(0)) & EPCTL_NAKSTS, 0);
+    assert_ne!(g.read(doep(0)) & EPCTL_NAKSTS, 0);
+    assert_eq!(
+        g.pop(),
+        Some((PKTSTS_SETUP_DATA, 0, setup.encode().to_vec()))
+    );
+    assert_ne!(g.read(doep(0)) & EPCTL_EPENA, 0);
+    assert_eq!(g.pop(), Some((PKTSTS_SETUP_COMPLETE, 0, vec![])));
+    assert_eq!(g.read(doep(0)) & EPCTL_EPENA, 0);
+    assert_eq!(g.read(doep(0) + 0x08), DOEPINT_STUP);
+    g.write(doep(0) + 0x08, DOEPINT_STUP);
+    assert_eq!(set.step(&g.bus, address, 64), Progress::Nak);
+    assert_eq!(g.read(diep(0) + 0x08) & DIEPINT_XFRC, 0);
+
+    // The guest discards the abandoned reply and enables only the new
+    // status IN with CNAK. Its one packet carries zero bytes.
+    g.write(GRSTCTL, super::super::RSTCTL_TXFFLSH);
+    g.arm_ep0_in(&[]);
+    assert_eq!(set.step(&g.bus, address, 64), Progress::Done);
+    assert_eq!(g.read(diep(0) + 0x10), 0);
+    assert_ne!(g.read(diep(0) + 0x08) & DIEPINT_XFRC, 0);
+    assert_ne!(g.read(doep(0)) & EPCTL_NAKSTS, 0);
+    assert!(g.pop().is_none());
+}
+
+#[test]
 fn slave_in_counts_whole_packets_and_discards_each_packets_padding() {
     let g = gadget();
     g.bring_up();
